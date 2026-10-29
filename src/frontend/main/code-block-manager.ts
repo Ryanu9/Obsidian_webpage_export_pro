@@ -1,4 +1,5 @@
 import { ensureContrast } from "./color-utils";
+import { CODE_BLOCK_STYLE_ID, codeBlockStyles } from "src/shared/code-block-styles";
 
 export class CodeBlockManager {
     private containerEl: HTMLElement;
@@ -10,9 +11,11 @@ export class CodeBlockManager {
     private pendingPreElements: HTMLPreElement[] = [];
     private queuedPreElements: HTMLPreElement[] = [];
     private queuedPreElementSet = new Set<HTMLPreElement>();
-    private codeBlockIdleHandle: number | null = null;
-    private codeBlockFallbackTimeout: number | null = null;
+    private codeBlockFrameHandle: number | null = null;
     private disposed: boolean = false;
+
+    // 同一页面里代码块背景基本一致，对比度结果按颜色缓存；否则每个代码块都要插入临时元素、强制计算样式好几次
+    private static contrastCache = new Map<string, string>();
 
     private getTranslation(key: string, defaultValue: string): string {
         try {
@@ -62,14 +65,9 @@ export class CodeBlockManager {
         this.codeBlockObserver?.disconnect();
         this.codeBlockObserver = null;
 
-        const cancelIdle = (window as any).cancelIdleCallback as ((handle: number) => void) | undefined;
-        if (this.codeBlockIdleHandle !== null) {
-            cancelIdle?.(this.codeBlockIdleHandle);
-            this.codeBlockIdleHandle = null;
-        }
-        if (this.codeBlockFallbackTimeout !== null) {
-            window.clearTimeout(this.codeBlockFallbackTimeout);
-            this.codeBlockFallbackTimeout = null;
+        if (this.codeBlockFrameHandle !== null) {
+            cancelAnimationFrame(this.codeBlockFrameHandle);
+            this.codeBlockFrameHandle = null;
         }
 
         this.pendingPreElements = [];
@@ -103,274 +101,14 @@ export class CodeBlockManager {
 
 
     private injectStyles() {
-        const styleId = "code-block-styles";
-        let style = document.getElementById(styleId) as HTMLStyleElement;
-        if (!style) {
-            style = document.createElement("style");
-            style.id = styleId;
-            document.head.appendChild(style);
-        }
+        // 新版导出已把样式内联在 <head> 里，这里只给旧页面补充注入。
+        // 已存在时不要重写：每次改写 <style> 内容都会让整个页面重新计算样式，而 SPA 跳转和悬浮预览都会走到这里。
+        if (document.getElementById(CODE_BLOCK_STYLE_ID)) return;
 
-        const options = this.getCodeBlockOptions();
-
-        style.textContent = `
-            /* Code Block Header and Features Styles */
-            .code-block-container {
-                position: relative;
-                margin-bottom: 1em;
-                border: 1px solid var(--background-modifier-border);
-                border-radius: 8px;
-                overflow: hidden;
-                background-color: var(--code-background);
-                --code-ui-color: #a0a0a0;
-                --code-ui-color-muted: #909090;
-            }
-
-            .code-block-header {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                padding: 1px 12px;
-                background-color: var(--code-background);
-                font-family: var(--font-interface);
-                user-select: none;
-            }
-
-            .code-block-header__title {
-                font-size: 0.85em;
-                font-weight: 500;
-                color: var(--code-ui-color) !important;
-                text-transform: capitalize;
-                user-select: none;
-            }
-
-            .code-block-controls {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-            }
-
-            .code-block-button {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: transparent !important;
-                border: none !important;
-                box-shadow: none !important;
-                color: var(--code-ui-color) !important;
-                cursor: pointer;
-                padding: 4px;
-                border-radius: 4px;
-                transition: background-color 0.2s, filter 0.2s;
-            }
-
-            .code-block-button:hover {
-                background-color: var(--background-modifier-hover) !important;
-                filter: brightness(1.2);
-            }
-
-            .code-block-button svg {
-                width: 16px;
-                height: 16px;
-            }
-
-            .copy-button span {
-                font-size: 1em;
-                margin-left: 4px;
-            }
-
-            /* pre 基础样式 */
-            .markdown-rendered pre {
-                margin: 0 !important;
-                padding: 0 !important;
-                border: none !important;
-                border-radius: 0 !important;
-                background: transparent !important;
-                font-family: var(--font-monospace, 'Consolas', monospace);
-                display: block;
-                position: relative;
-                overflow: visible;
-            }
-
-            .markdown-rendered pre.has-line-numbers {
-                display: grid;
-                grid-template-columns: auto 1fr;
-                gap: 0;
-            }
-
-            /* code 元素基础样式 */
-            .markdown-rendered pre code,
-            .markdown-rendered pre.language-ansi > span,
-            .markdown-rendered pre .ansi-content-wrapper {
-                padding: 1em !important;
-                overflow-x: auto;
-                display: block !important;
-                white-space: pre !important;
-                word-wrap: normal !important;
-                font-family: inherit;
-                position: static !important;
-                width: 100% !important;
-                max-width: 100% !important;
-                box-sizing: border-box !important;
-                margin: 0 !important;
-                transform: none !important;
-                z-index: auto !important;
-                background-color: var(--code-background);
-            }
-
-            /* 有行号时 code 占据 grid 第二列 */
-            .markdown-rendered pre.has-line-numbers code,
-            .markdown-rendered pre.has-line-numbers.language-ansi > span,
-            .markdown-rendered pre.has-line-numbers .ansi-content-wrapper {
-                grid-column: 2;
-                grid-row: 1;
-                min-width: 0;
-            }
-
-            /* code 内部语法高亮元素 */
-            .markdown-rendered pre code * {
-                display: inline;
-                white-space: pre;
-                position: static !important;
-                background-color: transparent;
-            }
-
-            /* inner wrapper: inline-block so its width = scroll content width */
-            .markdown-rendered pre code > .code-inner {
-                display: inline-block;
-                min-width: 100%;
-            }
-
-            /* 代码高亮行全宽 (relative to .code-inner scroll width) */
-            .markdown-rendered pre code .code-highlight-line,
-            .markdown-rendered pre code .code-highlight-diff-add,
-            .markdown-rendered pre code .code-highlight-diff-remove {
-                min-width: calc(100% + 2em) !important;
-                margin-left: -1em;
-                padding-left: 1em;
-                padding-right: 1em;
-                box-sizing: border-box !important;
-            }
-
-            /* 换行模式 */
-            .markdown-rendered pre.wrap-code code,
-            .markdown-rendered pre.wrap-code.language-ansi > span,
-            .markdown-rendered pre.wrap-code .ansi-content-wrapper {
-                white-space: pre-wrap !important;
-                word-wrap: break-word !important;
-                word-break: break-all !important;
-                min-width: 0 !important;
-                overflow-x: visible !important;
-                overflow-wrap: break-word !important;
-            }
-
-            .markdown-rendered pre.wrap-code code * {
-                white-space: pre-wrap !important;
-            }
-
-            /* 行号 */
-            .line-numbers-wrapper {
-                grid-column: 1;
-                text-align: right;
-                padding: 1em 0.8em 1em 1em;
-                color: var(--code-ui-color-muted);
-                user-select: none;
-                font-family: inherit;
-                background-color: var(--code-background);
-                min-width: 2.5em;
-            }
-
-            .line-number {
-                display: block;
-                line-height: inherit;
-                font-size: inherit;
-            }
-
-            .line-continuation::before {
-                content: "";
-                display: inline-block;
-                width: 4px;
-                height: 4px;
-                border-radius: 50%;
-                background-color: var(--text-faint);
-                opacity: 0.5;
-                vertical-align: middle;
-            }
-
-            /* 折叠样式 */
-            .code-block-container.collapsed pre {
-                overflow-y: hidden;
-                position: relative;
-            }
-
-            .code-block-container.collapsed pre::after {
-                content: '';
-                position: absolute;
-                bottom: 0;
-                left: 0;
-                right: 0;
-                height: calc(3 * var(--code-line-height, 1.6) * 1em + 1em);
-                background: linear-gradient(to bottom, transparent 0%, var(--code-background) 100%);
-                pointer-events: none;
-                z-index: 10;
-            }
-
-            /* 底部展开按钮 */
-            .bottom-expand-button {
-                position: absolute;
-                bottom: 12px;
-                right: 12px;
-                z-index: 10;
-                width: 36px;
-                height: 36px;
-                background: rgba(0, 0, 0, 0.5) !important;
-                border: 1px solid rgba(255, 255, 255, 0.15);
-                border-radius: 50%;
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
-                transition: transform 0.3s ease;
-            }
-
-            .bottom-expand-button:hover {
-                filter: brightness(1.2);
-            }
-
-            .bottom-expand-button svg {
-                width: 20px;
-                height: 20px;
-                display: block;
-                stroke: #ffffff !important;
-            }
-
-            /* ANSI Colors */
-            .ansi-black-fg { color: black; }
-            .ansi-red-fg { color: red; }
-            .ansi-green-fg { color: green; }
-            .ansi-yellow-fg { color: #d6d620; }
-            .ansi-blue-fg { color: blue; }
-            .ansi-magenta-fg { color: magenta; }
-            .ansi-cyan-fg { color: cyan; }
-            .ansi-white-fg { color: white; }
-            .ansi-bright-black-fg { color: gray; }
-
-            /* YAML / Frontmatter 排除 */
-            .yaml-properties-container pre {
-                display: block !important;
-                grid-template-columns: 1fr !important;
-            }
-            .yaml-properties-container .line-numbers-wrapper {
-                display: none !important;
-            }
-
-            .markdown-rendered pre.frontmatter,
-            .markdown-rendered pre.yaml-frontmatter,
-            .markdown-rendered pre[data-frontmatter] {
-                display: none !important;
-            }
-        `;
+        const style = document.createElement("style");
+        style.id = CODE_BLOCK_STYLE_ID;
+        style.textContent = codeBlockStyles;
+        document.head.appendChild(style);
     }
 
     private initCodeBlocks() {
@@ -401,9 +139,52 @@ export class CodeBlockManager {
         // close to the viewport; this avoids spending the first few seconds generating headers,
         // collapse controls, and thousands of line-number nodes the reader cannot see yet.
         initialPreElements.forEach(pre => this.prepareCodeBlock(pre));
+        this.precollapseLongBlocks(deferredPreElements);
 
         this.pendingPreElements = deferredPreElements;
         this.observePendingCodeBlocks();
+    }
+
+    /**
+     * 折叠会让长代码块的高度一下子缩小几百像素。延后处理的代码块如果等到接近视口才折叠，
+     * 下方内容就会整体上跳（点目录跳转后再往回滚时尤其明显）。这里在初始化时就先把它们的高度限制好，
+     * 只做一次批量读取和批量写入；工具栏、行号等仍然延后到接近视口时再补。
+     */
+    private precollapseLongBlocks(pres: HTMLPreElement[]) {
+        const options = this.getCodeBlockOptions();
+        if (!options.defaultCollapse) return;
+        const threshold = options.collapseThreshold || 30;
+
+        // 只处理带占位样式的普通代码块（pre > code），与 code-block-styles 中的占位规则范围一致
+        const longBlocks = pres.filter(pre =>
+            !this.isExcludedPre(pre) &&
+            pre.querySelector(':scope > code') &&
+            this.getLineCount(pre) > threshold
+        );
+        if (longBlocks.length === 0) return;
+
+        // 先统一读取再统一写入，整批只触发一次样式计算
+        const maxHeights = longBlocks.map(pre => {
+            const style = window.getComputedStyle(pre);
+            const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6;
+            // 未增强时 pre 自带预留工具栏的内边距和边框；border-box 下 max-height 要把它们算进去，才与增强后的高度一致
+            const boxExtra = style.boxSizing === 'border-box'
+                ? parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
+                : 0;
+            return 20 * lineHeight + boxExtra;
+        });
+
+        longBlocks.forEach((pre, i) => {
+            pre.style.maxHeight = `${maxHeights[i]}px`;
+            pre.style.overflowY = 'hidden';
+        });
+    }
+
+    private isExcludedPre(pre: HTMLPreElement): boolean {
+        return !!pre.closest('.yaml-properties-container') ||
+            pre.classList.contains('frontmatter') ||
+            pre.classList.contains('yaml-frontmatter') ||
+            pre.hasAttribute('data-frontmatter');
     }
 
     private isNearViewport(element: HTMLElement, margin: number): boolean {
@@ -441,14 +222,6 @@ export class CodeBlockManager {
         }
     }
 
-    private trackPendingPreElement(pre: HTMLPreElement) {
-        if (this.disposed || !pre.isConnected || pre.getAttribute('data-processed') === 'true') return;
-        if (this.pendingPreElements.includes(pre)) return;
-
-        this.pendingPreElements.push(pre);
-        this.codeBlockObserver?.observe(pre);
-    }
-
     private enqueuePendingCodeBlock(pre: HTMLPreElement) {
         if (this.disposed || !pre.isConnected || pre.getAttribute('data-processed') === 'true') return;
         if (this.queuedPreElementSet.has(pre)) return;
@@ -459,42 +232,31 @@ export class CodeBlockManager {
     }
 
     private schedulePendingCodeBlocks() {
-        if (this.disposed || this.queuedPreElements.length === 0 || this.codeBlockIdleHandle !== null || this.codeBlockFallbackTimeout !== null) return;
+        if (this.disposed || this.queuedPreElements.length === 0 || this.codeBlockFrameHandle !== null) return;
 
-        const requestIdle = (window as any).requestIdleCallback as
-            | ((callback: (deadline: IdleDeadline) => void, options?: { timeout?: number }) => number)
-            | undefined;
-
-        if (requestIdle) {
-            this.codeBlockIdleHandle = requestIdle((deadline) => {
-                this.codeBlockIdleHandle = null;
-                this.processPendingCodeBlocks(deadline);
-            }, { timeout: 300 });
-        } else {
-            this.codeBlockFallbackTimeout = window.setTimeout(() => {
-                this.codeBlockFallbackTimeout = null;
-                this.processPendingCodeBlocks();
-            }, 16);
-        }
+        // 用 rAF 而不是 requestIdleCallback：滚动时几乎没有空闲时间，空闲回调会一直拖到超时，
+        // 代码块往往进入视口后才"突然"长出工具栏和行号。rAF 在下一帧绘制前处理，处理结果和这一帧一起显示。
+        this.codeBlockFrameHandle = requestAnimationFrame(() => {
+            this.codeBlockFrameHandle = null;
+            this.processPendingCodeBlocks();
+        });
     }
 
-    private processPendingCodeBlocks(deadline?: IdleDeadline) {
+    private processPendingCodeBlocks() {
         if (this.disposed) return;
 
+        // 每帧最多花约 6ms，至少处理一个，剩下的留到下一帧，避免长文章一次处理太多造成掉帧。
+        // 这里不再逐个用 getBoundingClientRect 复查是否仍在视口附近：每处理完一个代码块再读位置会强制同步重排，
+        // 而入队的代码块本来就离视口不远，处理掉也不浪费。
+        const start = performance.now();
         let processed = 0;
-        const maxBlocksPerBatch = deadline ? 2 : 1;
-        while (this.queuedPreElements.length > 0 && processed < maxBlocksPerBatch) {
-            if (processed > 0 && deadline && deadline.timeRemaining() <= 8) break;
+        while (this.queuedPreElements.length > 0) {
+            if (processed > 0 && performance.now() - start > 6) break;
 
             const pre = this.queuedPreElements.shift();
             if (!pre) break;
             this.queuedPreElementSet.delete(pre);
             if (!pre.isConnected || pre.getAttribute('data-processed') === 'true') continue;
-
-            if (this.codeBlockObserver && !this.isNearViewport(pre, 2000)) {
-                this.trackPendingPreElement(pre);
-                continue;
-            }
 
             this.prepareCodeBlock(pre);
             processed++;
@@ -506,16 +268,7 @@ export class CodeBlockManager {
     private prepareCodeBlock(pre: HTMLPreElement) {
         if (this.disposed) return;
         if (pre.getAttribute('data-processed') === 'true') return;
-
-        if (pre.closest('.yaml-properties-container')) {
-            return;
-        }
-
-        if (pre.classList.contains('frontmatter') ||
-            pre.classList.contains('yaml-frontmatter') ||
-            pre.hasAttribute('data-frontmatter')) {
-            return;
-        }
+        if (this.isExcludedPre(pre)) return;
 
         const oldCopyButton = pre.querySelector('button.copy-code-button');
         if (oldCopyButton) {
@@ -615,13 +368,8 @@ export class CodeBlockManager {
         pre.parentNode?.insertBefore(container, pre);
         container.appendChild(pre);
 
-        // Sync background
-        const preStyle = window.getComputedStyle(pre);
-        if (preStyle.backgroundColor && preStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && preStyle.backgroundColor !== 'transparent') {
-            // Optional: hoist background color if needed, but CSS handles standard cases.
-            // container.style.backgroundColor = preStyle.backgroundColor;
-            pre.style.backgroundColor = 'transparent';
-        }
+        // 背景由 container 绘制，pre 本身保持透明。直接写入即可，不必先读 computed style 判断（读取会强制同步计算样式）
+        pre.style.backgroundColor = 'transparent';
     }
 
     private createHeader(pre: HTMLPreElement) {
@@ -1111,14 +859,24 @@ export class CodeBlockManager {
 
         const standardColor = isDark ? '#b0b0b0' : '#505050';
         const mutedColor = isDark ? '#a0a0a0' : '#606060';
-        const adjustedColor = ensureContrast(standardColor, bg, 5, container);
-        const adjustedMuted = ensureContrast(mutedColor, bg, 4.5, container);
+        const adjustedColor = this.getContrastColor(standardColor, bg, 5, container);
+        const adjustedMuted = this.getContrastColor(mutedColor, bg, 4.5, container);
         container.style.setProperty('--code-ui-color', adjustedColor);
         container.style.setProperty('--code-ui-color-muted', adjustedMuted);
 
         if (!this.processedContainers.includes(container)) {
             this.processedContainers.push(container);
         }
+    }
+
+    private getContrastColor(color: string, bg: string, targetContrast: number, container: HTMLElement): string {
+        const key = `${color}|${bg}|${targetContrast}`;
+        let adjusted = CodeBlockManager.contrastCache.get(key);
+        if (adjusted === undefined) {
+            adjusted = ensureContrast(color, bg, targetContrast, container);
+            CodeBlockManager.contrastCache.set(key, adjusted);
+        }
+        return adjusted;
     }
 
     private debounce(func: Function, wait: number) {

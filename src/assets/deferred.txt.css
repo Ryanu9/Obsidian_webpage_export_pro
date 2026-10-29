@@ -7,6 +7,8 @@ body {
     --collapse-arrow-size: 11px;
     --tree-vertical-spacing: 1.3em;
     --sidebar-margin: 12px;
+    /* 非浮动侧边栏时，三栏与视口左右边缘的距离（随宽度缩放）；website.ts 的断点计算也会读取它 */
+    --layout-gutter: clamp(16px, 3vw, 56px);
     --navbar-height: 40px;
     --mobile-topbar-height: 0px;
     /* navbar 在页面出现时的等效高度;只在存在 .website-navbar 时为 navbar-height,否则为 0 */
@@ -229,10 +231,10 @@ body.floating-sidebars #left-sidebar .sidebar-toolbar {
     /* 浮动模式下取消桌面端的 margin-top: 2.5em / margin-bottom: 4px,避免与 mobile-topbar 之间出现空白 */
     margin: 0;
     min-width: var(--sidebar-width);
-    /* 与 sidebar 主面板风格统一的毛玻璃效果 */
+    /* 与 sidebar 主面板风格统一的毛玻璃效果（模糊半径控制在 12px，减轻手机滚动时的 GPU 开销） */
     background-color: rgba(20, 20, 22, 0.55);
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(12px) saturate(180%);
+    -webkit-backdrop-filter: blur(12px) saturate(180%);
     /* 顶部有 mobile-topbar / 底部接 leaf-content,只保留右侧细线 border 形成视觉边缘 */
     border: none;
     border-right: 1px solid rgba(255, 255, 255, 0.06);
@@ -396,10 +398,10 @@ body.floating-sidebars .sidebar .leaf-content {
     top: var(--mobile-topbar-height);
     bottom: 0;
     max-height: calc(100vh - var(--mobile-topbar-height));
-    /* 毛玻璃效果:半透明 + 高斯模糊 + 饱和度增强,与 mobile-topbar 风格统一 */
+    /* 毛玻璃效果:半透明 + 高斯模糊 + 饱和度增强,与 mobile-topbar 风格统一(模糊半径 12px,减轻手机滚动时的 GPU 开销) */
     background-color: rgba(20, 20, 22, 0.55);
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(12px) saturate(180%);
+    -webkit-backdrop-filter: blur(12px) saturate(180%);
     border: 1px solid rgba(255, 255, 255, 0.06);
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.22);
     z-index: 100;
@@ -525,8 +527,9 @@ body.floating-sidebars #mobile-topbar {
     height: var(--mobile-topbar-height);
     padding: 0 12px;
     background-color: rgba(30, 30, 30, 0.55);
-    backdrop-filter: blur(20px) saturate(180%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    /* 正文在顶栏下方滚动，模糊每帧都要重算；12px 视觉上仍是毛玻璃，开销明显更低 */
+    backdrop-filter: blur(12px) saturate(180%);
+    -webkit-backdrop-filter: blur(12px) saturate(180%);
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     z-index: 200;
     transition: background-color var(--color-fade-speed) ease-in-out,
@@ -656,7 +659,8 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    padding: 0 clamp(0.5rem, 3vw, 2rem);
+    /* 侧边栏未浮动时，左右内边距由 website.ts 按下方三栏的位置写入 --navbar-inset-*，让导航与内容对齐 */
+    padding: 0 var(--navbar-inset-right, clamp(0.5rem, 3vw, 2rem)) 0 var(--navbar-inset-left, clamp(0.5rem, 3vw, 2rem));
     box-sizing: border-box;
     background-color: rgba(30, 30, 30, 0.55);
     backdrop-filter: blur(20px) saturate(180%);
@@ -669,6 +673,12 @@ body {
 body.theme-light .website-navbar {
     background-color: rgba(255, 255, 255, 0.6);
     border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+
+/* 窄屏下导航栏与 mobile-topbar 叠成两条毛玻璃栏，同样降低模糊半径；桌面端保持原样 */
+body.floating-sidebars .website-navbar {
+    backdrop-filter: blur(12px) saturate(180%);
+    -webkit-backdrop-filter: blur(12px) saturate(180%);
 }
 
 .navbar-links {
@@ -753,16 +763,19 @@ html, body {
     overflow-x: hidden;
 }
 
+/* 侧边栏未浮动时，三栏与视口边缘保持 --layout-gutter 的距离。
+   以前在 1250~1700px 宽度下三栏正好铺满视口，左右侧边栏紧贴屏幕边缘 */
+body:not(.floating-sidebars) #main-horizontal {
+    padding-left: var(--layout-gutter);
+    padding-right: var(--layout-gutter);
+    box-sizing: border-box;
+}
+
 body.is-small-screen #main-horizontal {
-    --small-screen-left-edge-inset: clamp(12px, 2vw, 24px);
-    --small-screen-right-edge-inset: clamp(3px, 0.5vw, 6px);
     --small-screen-left-gap: clamp(4px, 0.8vw, 10px);
     --small-screen-right-gap: clamp(1.78px, 0.355vw, 4.44px);
     justify-content: space-between;
     gap: 0;
-    padding-left: var(--small-screen-left-edge-inset);
-    padding-right: var(--small-screen-right-edge-inset);
-    box-sizing: border-box;
 }
 
 #left-content, #right-content {

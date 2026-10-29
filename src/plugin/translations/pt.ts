@@ -5,6 +5,9 @@ export const language: i18n =
 	cancel: "Cancelar",
 	browse: "Procurar",
 	pathInputPlaceholder: "Digite ou procure um caminho...",
+	exportProgress: {
+		remaining: "Cerca de {0} restantes",
+	},
 	pathValidations:
 	{
 		noEmpty: "O caminho não pode estar vazio",

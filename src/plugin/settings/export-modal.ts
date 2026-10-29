@@ -7,7 +7,9 @@ import { Path } from 'src/plugin/utils/path';
 import { FileDialogs } from 'src/plugin/utils/file-dialogs';
 import { createFileInput, createToggle } from './settings-components';
 import { Website } from 'src/plugin/website/website';
-import { Index } from 'src/plugin/website';
+import { AssetHandler } from 'src/plugin/asset-loaders/asset-handler';
+import { Shared } from 'src/shared/shared';
+import { WebsiteData } from 'src/shared/website-data';
 import { i18n } from '../translations/language';
 
 export interface ExportInfo
@@ -482,31 +484,40 @@ export class ExportModal extends Modal
 			onChangedValidate(path);
 			const valid = validatePath(path);
 			this.validPath = valid.valid;
-			if (!valid)
+			if (!valid.valid)
 			{
 				exportDescription.setText("");
 				return;
 			}
 
-			const website = new Website(path);
-			const index = new Index();
-			await index.load(website, website.exportOptions);
+			// 这里只需要 metadata.json 里的几个字段来显示站点信息。以前调用完整的 Index.load()，
+			// 会顺带反序列化整个搜索索引、把 metadata 解析两遍、扫描所有 CSS 类名，打开弹窗（以及每次修改路径）都会明显卡顿。
+			let oldWebsiteData: WebsiteData | undefined;
+			try
+			{
+				const metadataText = await path.join(AssetHandler.libraryPath).joinString(Shared.metadataFileName).readAsString();
+				if (metadataText) oldWebsiteData = JSON.parse(metadataText) as WebsiteData;
+			}
+			catch
+			{
+				oldWebsiteData = undefined;
+			}
 
-			if (!index.oldWebsiteData)
+			if (!oldWebsiteData)
 			{
 				exportDescription.setText(lang.currentSite.noSite);
 				return;
 			}
 
-			if (index.oldWebsiteData.pluginVersion != HTMLExportPlugin.pluginVersion)
+			if (oldWebsiteData.pluginVersion != HTMLExportPlugin.pluginVersion)
 			{
 				exportDescription.setText(lang.currentSite.oldSite);
 				return;
 			}
 
-			const lastExportDate = new Date(index.oldWebsiteData.modifiedTime).toLocaleString();
-			const lastExportFiles = index.oldWebsiteData.allFiles?.length;
-			const lastExportName = index.oldWebsiteData.siteName;
+			const lastExportDate = new Date(oldWebsiteData.modifiedTime).toLocaleString();
+			const lastExportFiles = oldWebsiteData.allFiles?.length;
+			const lastExportName = oldWebsiteData.siteName;
 
 			exportDescription.setText(`${lang.currentSite.pathContainsSite}: "${lastExportName}"\n${lang.currentSite.fileCount}: ${lastExportFiles}\n${lang.currentSite.lastExported}: ${lastExportDate}`);
 			exportDescription.style.whiteSpace = "pre-wrap";

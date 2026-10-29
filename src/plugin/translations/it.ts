@@ -5,6 +5,9 @@ export const language: i18n =
 	cancel: "Annulla",
 	browse: "Sfoglia",
 	pathInputPlaceholder: "Digita o sfoglia un percorso...",
+	exportProgress: {
+		remaining: "Circa {0} rimanenti",
+	},
 	pathValidations: {
 		noEmpty: "Il percorso non può essere vuoto",
 		mustExist: "Il percorso non esiste",

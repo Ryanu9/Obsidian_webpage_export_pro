@@ -9,6 +9,10 @@ export interface i18n {
 	cancel: string;
 	browse: string;
 	pathInputPlaceholder: string;
+	/** 导出进度窗口；{0} 为 分:秒 格式的剩余时间 */
+	exportProgress: {
+		remaining: string;
+	};
 	pathValidations:
 	{
 		noEmpty: string;

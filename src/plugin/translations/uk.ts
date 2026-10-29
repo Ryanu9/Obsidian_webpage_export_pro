@@ -5,6 +5,9 @@ export const language: i18n =
 	cancel: "Скасувати",
 	browse: "Огляд",
 	pathInputPlaceholder: "Введіть або оберіть шлях...",
+	exportProgress: {
+		remaining: "Залишилось приблизно {0}",
+	},
 	pathValidations:
 	{
 		noEmpty: "Шлях не може бути порожнім",

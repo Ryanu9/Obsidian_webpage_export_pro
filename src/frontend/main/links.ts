@@ -16,6 +16,7 @@ export class LinkHandler
 		if (this.delegationInitialized) return;
 		this.delegationInitialized = true;
 		FilePreviewPopover.initDelegatedPreviews();
+		this.initPrefetch();
 
 		document.body.addEventListener("keydown", (event) =>
 		{
@@ -92,6 +93,38 @@ export class LinkHandler
 				}
 			}
 		});
+	}
+
+	/**
+	 * 鼠标在站内链接上停留片刻（排除一扫而过）或手指按下时预取目标页面，
+	 * 点击时 HTML 往往已经下载好，SPA 跳转几乎是即时的。
+	 */
+	private static initPrefetch()
+	{
+		const getPrefetchHref = (target: EventTarget | null): string | undefined =>
+		{
+			const link = (target as HTMLElement | null)?.closest?.(LINK_SELECTOR) as HTMLElement | null;
+			const href = link?.getAttribute("href");
+			if (!href || href === "null" || href.startsWith("#")) return undefined;
+			if (href.startsWith("http") || href.startsWith("mailto:")) return undefined;
+			return href;
+		};
+
+		let hoverTimer: number | undefined;
+		document.body.addEventListener("pointerover", (event) =>
+		{
+			if (event.pointerType === "touch") return;
+			const href = getPrefetchHref(event.target);
+			window.clearTimeout(hoverTimer);
+			if (href) hoverTimer = window.setTimeout(() => ObsidianSite.prefetch(href), 80);
+		});
+		document.body.addEventListener("pointerout", () => window.clearTimeout(hoverTimer));
+
+		document.body.addEventListener("touchstart", (event) =>
+		{
+			const href = getPrefetchHref(event.target);
+			if (href) ObsidianSite.prefetch(href);
+		}, { passive: true });
 	}
 
 	private static shouldZoomFeaturedCardImage(): boolean

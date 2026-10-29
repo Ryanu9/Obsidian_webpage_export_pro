@@ -232,42 +232,29 @@ export class WebpageTemplate
 		validClasses += " css-settings-manager ";
 		
 		// keep body classes that are referenced in the styles
+		// 用 Set 收集类名：以前用 filter + indexOf 去重是 O(n²)，主题、插件 CSS 加起来几 MB 时要卡好几秒（每次导出和打开导出弹窗都会调用）
 		const styles = AssetHandler.getAssetsOfType(AssetType.Style);
-		let i = 0;
-		let classes: string[] = [];
+		const classes = new Set<string>();
 
 		for (const style of styles)
 		{
 			ExportLog.progress(0, "Compiling css classes", "Scanning: " + style.filename, "var(--color-yellow)");
 			if (typeof(style.data) != "string") continue;
-			
+
 			// this matches every class name with the dot
-			const matches = Array.from(style.data.matchAll(/\.([A-Za-z_-]+[\w-]+)/g));
-			let styleClasses = matches.map(match => match[0].substring(1).trim());
-			// remove duplicates
-			styleClasses = styleClasses.filter((value, index, self) => self.indexOf(value) === index);
-			classes = classes.concat(styleClasses);
-			i++;
+			for (const match of style.data.matchAll(/\.([A-Za-z_-]+[\w-]+)/g))
+			{
+				classes.add(match[1]);
+			}
 			await Utils.delay(0);
 		}
 
-		// remove duplicates
-		ExportLog.progress(0, "Filtering classes", "...", "var(--color-yellow)");
-		classes = classes.filter((value, index, self) => self.indexOf(value) === index);
-		ExportLog.progress(0, "Sorting classes", "...", "var(--color-yellow)");
-		classes = classes.sort();
-
-		i = 0;
 		for (const bodyClass of bodyClasses)
 		{
-			ExportLog.progress(0, "Collecting valid classes", "Scanning: " + bodyClass, "var(--color-yellow)");
-
-			if (classes.includes(bodyClass) && !WebpageTemplate.ignoreClasses.includes(bodyClass))
+			if (classes.has(bodyClass) && !WebpageTemplate.ignoreClasses.includes(bodyClass))
 			{
 				validClasses += bodyClass + " ";
 			}
-
-			i++;
 		}
 
 		ExportLog.progress(0, "Cleanup classes", "...", "var(--color-yellow)");

@@ -11,6 +11,7 @@ import { AssetLoader } from "../asset-loaders/base-asset";
 import { AssetType } from "../asset-loaders/asset-types";
 import { IconHandler } from "../utils/icon-handler";
 import { AssetHandler } from "../asset-loaders/asset-handler";
+import { i18n } from "../translations/language";
 
 export namespace MarkdownRendererAPI {
 	export const viewableMediaExtensions = ["png", "jpg", "jpeg", "svg", "gif", "bmp", "ico", "mp4", "mov", "avi", "webm", "mpeg", "mp3", "wav", "ogg", "aac", "pdf", "html", "htm", "json", "txt", "yaml"];
@@ -108,6 +109,9 @@ export namespace _MarkdownRendererInternal {
 	let logContainer: HTMLElement | undefined;
 	let loadingContainer: HTMLElement | undefined;
 	let fileListContainer: HTMLElement | undefined;
+	// 进度窗口的显示状态：显示值只增不减（后续阶段追加工作量时比例会变小，进度条不应倒退），开始时间用于估算剩余时间
+	let displayedProgress = 0;
+	let progressStartTime = 0;
 
 	export const batchDocument = document.implementation.createHTMLDocument();
 	let markdownView: MarkdownView | undefined;
@@ -1383,7 +1387,11 @@ export namespace _MarkdownRendererInternal {
 				<div class="html-progress-content">
 					<div class="html-progress-inner">
 						<h1>Generating HTML</h1>
-						<progress class="html-progress-bar" value="0" min="0" max="1"></progress>
+						<div class="html-progress-track"><div class="html-progress-fill"></div></div>
+						<div class="html-progress-stats">
+							<span class="html-progress-percent">0%</span>
+							<span class="html-progress-eta"></span>
+						</div>
 						<span class="html-progress-sub"></span>
 						<button class="html-progress-cancel">Cancel</button>
 					</div>
@@ -1432,11 +1440,23 @@ export namespace _MarkdownRendererInternal {
 		const loadingContainer = renderLeaf.parent.parent.containerEl.querySelector(`.html-progress-wrapper`);
 		if (!loadingContainer) return;
 
-		const progressBar = loadingContainer.querySelector("progress");
-		if (progressBar) {
-			progressBar.value = fraction;
-			progressBar.style.backgroundColor = "transparent";
-			progressBar.style.color = progressColor;
+		if (!progressStartTime) progressStartTime = Date.now();
+		displayedProgress = Math.max(displayedProgress, Math.min(1, Math.max(0, fraction || 0)));
+
+		const progressFill = loadingContainer.querySelector(".html-progress-fill") as HTMLElement | null;
+		if (progressFill) {
+			progressFill.style.width = `${displayedProgress * 100}%`;
+			progressFill.style.backgroundColor = progressColor;
+		}
+
+		const percentElement = loadingContainer.querySelector(".html-progress-percent") as HTMLElement | null;
+		if (percentElement) {
+			percentElement.innerText = `${Math.floor(displayedProgress * 100)}%`;
+		}
+
+		const etaElement = loadingContainer.querySelector(".html-progress-eta") as HTMLElement | null;
+		if (etaElement) {
+			etaElement.innerText = formatRemainingTime(displayedProgress, Date.now() - progressStartTime);
 		}
 
 
@@ -1450,7 +1470,23 @@ export namespace _MarkdownRendererInternal {
 			subMessageElement.innerText = subMessage;
 		}
 
-		electronWindow?.setProgressBar(fraction);
+		electronWindow?.setProgressBar(displayedProgress);
+	}
+
+	/** 按已用时间和当前进度线性估算剩余时间；刚开始时数据太少，不显示 */
+	function formatRemainingTime(progress: number, elapsedMs: number): string {
+		if (progress < 0.03 || progress >= 1 || elapsedMs < 3000) return "";
+
+		const remainingSeconds = Math.round((elapsedMs * (1 - progress) / progress) / 1000);
+		const minutes = Math.floor(remainingSeconds / 60);
+		const seconds = remainingSeconds % 60;
+		return i18n.exportProgress.remaining.format(`${minutes}:${String(seconds).padStart(2, "0")}`);
+	}
+
+	/** 新一次导出开始时重置进度窗口的显示状态 */
+	export function resetProgressDisplay() {
+		displayedProgress = 0;
+		progressStartTime = 0;
 	}
 
 	export async function _setFileList(items: string[], options: { icons?: string[] | string, renderAsMarkdown?: boolean, title?: string }) {
@@ -1577,6 +1613,7 @@ export namespace ExportLog {
 	export function resetProgress() {
 		totalProgress = 1;
 		currentProgress = 0;
+		_MarkdownRendererInternal.resetProgressDisplay();
 	}
 
 	export function progress(progressBy: number, message: string, subMessage: string, progressColor: string = "var(--interactive-accent)") {

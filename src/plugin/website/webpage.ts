@@ -14,6 +14,9 @@ import { moment } from "obsidian";
 import { encryptContent } from "src/plugin/utils/encryption-utils";
 import { LockScreen } from "src/plugin/features/lock-screen";
 import { FeaturedHomepage } from "src/plugin/features/featured-homepage";
+import { CODE_BLOCK_STYLE_ID, codeBlockStyles } from "src/shared/code-block-styles";
+import { getImageSize } from "src/plugin/utils/image-size";
+import { createCreatedUpdatedBar, createYamlProperties, insertCreatedUpdatedBar, insertYamlProperties, yamlPropertiesStyles, YAML_PROPERTIES_STYLE_ID } from "src/shared/page-meta";
 import * as crypto from "crypto";
 
 export class WebpageOutputData {
@@ -95,7 +98,7 @@ export class Webpage extends Attachment {
 
 		const giscusOptions = this.exportOptions.giscusOptions;
 		const payload = JSON.stringify({
-			version: 4,
+			version: 5,
 			passwords: encryptionPasswords,
 			prompt: this.exportOptions.encryptionPromptText,
 			description: this.exportOptions.encryptionDescriptionText,
@@ -157,11 +160,32 @@ export class Webpage extends Attachment {
 				if (encryptionPasswords.length > 0) {
 					const centerContent = this.pageDocument.querySelector("#center-content");
 					if (centerContent) {
+						// 大纲位于 #center-content 之外，需一并放进加密内容，否则标题会以明文留在页面中。
+						// 放在 .obsidian-document 内，SPA 切换页面时会随文档一起被替换，不会残留到下一页。
+						const outlineEl = this.pageDocument.querySelector("#outline") as HTMLElement | null;
+						const outsideOutline = outlineEl && !centerContent.contains(outlineEl) ? outlineEl : null;
+						let outlineTemplate: HTMLTemplateElement | null = null;
+						if (outsideOutline) {
+							outlineTemplate = this.pageDocument.createElement("template");
+							outlineTemplate.setAttribute("data-encrypted-outline", "true");
+							outlineTemplate.innerHTML = outsideOutline.outerHTML;
+							(centerContent.querySelector(".obsidian-document") ?? centerContent).appendChild(outlineTemplate);
+						}
 						const originalHtml = centerContent.innerHTML;
+						outlineTemplate?.remove();
 
 						// Encrypt content
 						try {
 							const encryptedData = encryptionPasswords.map(password => encryptContent(originalHtml, password));
+
+							// 用只保留标题栏的空大纲占位，解锁后由前端换回解密出的大纲
+							if (outsideOutline) {
+								const placeholder = outsideOutline.cloneNode(false) as HTMLElement;
+								const header = outsideOutline.querySelector(":scope > .feature-header");
+								if (header) placeholder.appendChild(header.cloneNode(true));
+								placeholder.setAttribute("data-encrypted-outline-placeholder", "true");
+								outsideOutline.replaceWith(placeholder);
+							}
 
 							// Generate lock screen HTML
 							centerContent.innerHTML = LockScreen.generateLockScreenHtml(
@@ -242,7 +266,7 @@ export class Webpage extends Attachment {
 			return "";
 		}
 
-		const skipSelector = ".featured-homepage, .math, svg, img, .frontmatter, .metadata-container, .heading-after, style, script, .heading-collapse-indicator, .heading-anchor-copy-button, .list-bullet, .copy-code-button, .code-lang-label";
+		const skipSelector = ".featured-homepage, .math, svg, img, .frontmatter, .metadata-container, .yaml-properties-container, .created-updated-bar, .heading-after, style, script, .heading-collapse-indicator, .heading-anchor-copy-button, .list-bullet, .copy-code-button, .code-lang-label";
 		const blockTags = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TR', 'BLOCKQUOTE', 'PRE', 'HR', 'BR', 'UL', 'OL', 'TABLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER']);
 
 		function extractText(element: Element): string {
@@ -404,7 +428,7 @@ export class Webpage extends Attachment {
 			if (!this.viewElement) return "";
 			const content = this.viewElement.cloneNode(true) as HTMLElement;
 			content.querySelectorAll(`h1, h2, h3, h4, h5, h6, .mermaid, table, mjx-container, style, script, 
-.mod-header, .mod-footer, .metadata-container, .frontmatter, img[src^="data:"]`).forEach((heading) => heading.remove());
+.mod-header, .mod-footer, .metadata-container, .frontmatter, .yaml-properties-container, .created-updated-bar, img[src^="data:"]`).forEach((heading) => heading.remove());
 
 			description = content.innerText || content.textContent || "";
 			content.remove();
@@ -517,7 +541,8 @@ export class Webpage extends Attachment {
 	}
 	private get linksToOtherFiles(): string[] {
 		const links = this.hrefLinks;
-		const otherFiles = links.filter((link) => !link.startsWith("#") && !link.startsWith(Shared.libFolderName + "/") && !link.startsWith("http") && !link.startsWith("data:"));
+		// "?query=..." 是标签搜索链接（正文行内标签、属性栏标签），不是文件
+		const otherFiles = links.filter((link) => !link.startsWith("#") && !link.startsWith("?") && !link.startsWith(Shared.libFolderName + "/") && !link.startsWith("http") && !link.startsWith("data:"));
 		return otherFiles;
 	}
 
@@ -545,6 +570,9 @@ export class Webpage extends Attachment {
 			this.remapLinks();
 			this.remapEmbedLinks();
 		}
+
+		// 放在链接修正之后，属性栏里的 ?query= 标签链接和外部链接不需要再解析
+		this.insertPageMeta();
 
 		// add math styles to the document. They are here and not in <head> because they are unique to each document
 		if (this.exportOptions.addMathjaxStyles && this.type != DocumentType.Attachment) {
@@ -734,6 +762,46 @@ export class Webpage extends Attachment {
 		}
 	}
 
+	/**
+	 * CWV CLS: 写上图片的真实宽高，浏览器在图片加载前就能按比例预留空间，懒加载时下方内容不会被推开；
+	 * 前端的长图折叠也能据此在初始化时直接判断，不必等图片加载。
+	 * pageDocument 是惰性文档，图片不会真正加载（naturalWidth 恒为 0），所以从附件数据的文件头读取尺寸。
+	 * 用户在 Obsidian 里指定了宽度（![[img|300]]）时，只按比例补上高度。
+	 */
+	private setIntrinsicImageSize(img: HTMLImageElement, originalSrc: string | null) {
+		const hasWidth = img.hasAttribute("width");
+		const hasHeight = img.hasAttribute("height");
+		if ((hasWidth && hasHeight) || !originalSrc) return;
+
+		let data: Buffer | undefined;
+		if (originalSrc.startsWith("data:")) {
+			const base64 = originalSrc.match(/^data:image\/[^;,]+;base64,(.*)$/)?.[1];
+			if (base64) data = Buffer.from(base64, "base64");
+		}
+		else if (originalSrc.startsWith("app://") || !/\w+:(\/\/|\\\\)/.exec(originalSrc)) {
+			const sourcePath = this.website.getFilePathFromSrc(originalSrc, this.source.path).pathname;
+			const attachmentData = this.attachments.find((attachment) => attachment.sourcePath == sourcePath)?.data;
+			if (attachmentData instanceof Buffer) data = attachmentData;
+		}
+		if (!data) return;
+
+		const size = getImageSize(data);
+		if (!size) return;
+
+		if (!hasWidth && !hasHeight) {
+			img.setAttribute("width", String(size.width));
+			img.setAttribute("height", String(size.height));
+		}
+		else if (hasWidth) {
+			const width = parseFloat(img.getAttribute("width") ?? "");
+			if (width > 0) img.setAttribute("height", String(Math.round(width * size.height / size.width)));
+		}
+		else {
+			const height = parseFloat(img.getAttribute("height") ?? "");
+			if (height > 0) img.setAttribute("width", String(Math.round(height * size.width / size.height)));
+		}
+	}
+
 	private remapEmbedLinks() {
 		const links = this.srcLinkElements;
 		let imgIndex = 0;
@@ -748,12 +816,7 @@ export class Webpage extends Attachment {
 			const tag = link.tagName.toLowerCase();
 			switch (tag) {
 				case "img":
-					// CWV CLS: preserve rendered dimensions to prevent layout shifts
-					const imgEl = link as HTMLImageElement;
-					if (imgEl.naturalWidth && imgEl.naturalHeight && !imgEl.hasAttribute("width") && !imgEl.hasAttribute("height")) {
-						imgEl.setAttribute("width", String(imgEl.naturalWidth));
-						imgEl.setAttribute("height", String(imgEl.naturalHeight));
-					}
+					this.setIntrinsicImageSize(link as HTMLImageElement, src);
 
 					if (imgIndex++ < 2) {
 						link.setAttribute("loading", "eager");
@@ -795,13 +858,40 @@ export class Webpage extends Attachment {
 		}
 
 		// CWV LCP: preload the first image (likely LCP element) to start loading it earlier
-		const firstImg = this.viewElement?.querySelector("img");
+		// 加密页跳过：<head> 不在加密范围内，预加载链接会以明文暴露正文里的图片地址
+		const firstImg = this.isEncryptedPage ? null : this.viewElement?.querySelector("img");
 		const firstImgSrc = firstImg?.getAttribute("src");
 		if (firstImgSrc && !firstImgSrc.startsWith("data:")) {
 			head += `<link rel="preload" as="image" href="${firstImgSrc}" fetchpriority="high">`;
 		}
 
 		this.pageDocument.head.innerHTML = head + this.pageDocument.head.innerHTML;
+
+		// 代码块、属性栏的样式内联到 <head> 末尾（与前端运行时注入的位置、先后顺序一致，层叠顺序不变），首屏就是最终外观。
+		// 前端发现同 id 的样式已存在就不会再注入。
+		const minifyCss = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+		this.pageDocument.head.insertAdjacentHTML("beforeend", `<style id="${CODE_BLOCK_STYLE_ID}">${minifyCss(codeBlockStyles)}</style>`);
+		if (this.exportOptions.propertiesOptions.showYamlProperties) {
+			this.pageDocument.head.insertAdjacentHTML("beforeend", `<style id="${YAML_PROPERTIES_STYLE_ID}">${minifyCss(yamlPropertiesStyles)}</style>`);
+		}
+	}
+
+	/**
+	 * 属性栏和创建/更新时间栏直接写进页面：首屏就在，前端初始化时不会再把正文往下推。
+	 * 插入位置和顺序与前端 postLoadInit 中一致（先属性栏、后时间栏），最终都在标题与 data-bar 之间。
+	 */
+	private insertPageMeta() {
+		const documentEl = this.viewElement;
+		if (!documentEl) return;
+
+		const properties = createYamlProperties(this.pageDocument, documentEl, this.exportOptions.propertiesOptions);
+		if (properties) insertYamlProperties(documentEl, properties);
+
+		const headerEl = documentEl.querySelector(".header") as HTMLElement | null;
+		if (headerEl && this.exportOptions.documentOptions.showCreatedUpdatedTime) {
+			const bar = createCreatedUpdatedBar(this.pageDocument, this.source.stat.ctime, this.source.stat.mtime);
+			if (bar) insertCreatedUpdatedBar(headerEl, bar);
+		}
 	}
 
 	private async inlineMedia() {

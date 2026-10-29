@@ -5,6 +5,9 @@ export const language: i18n =
 	cancel: "Cancel",
 	browse: "Browse",
 	pathInputPlaceholder: "Type or browse a path...",
+	exportProgress: {
+		remaining: "About {0} left",
+	},
 	pathValidations:
 	{
 		noEmpty: "Path cannot be empty",

@@ -159,6 +159,10 @@ export class LockScreen {
         if (window.ObsidianSite && window.ObsidianSite.document) {
             window.ObsidianSite.document.documentEl = container.querySelector('.obsidian-document') || container;
 
+            // 把大纲占位换成解密出的大纲；需在加载回调之前，目录高亮和移动端目录才能拿到真实标题。
+            // 前端尚未初始化时（document 为空）跳过，由 onInit 自行替换。
+            if (window.ObsidianSite.restoreEncryptedOutline) window.ObsidianSite.restoreEncryptedOutline();
+
             // 先执行文档类自身初始化，再触发全局加载回调；顺序与普通页面切换保持一致。
             await window.ObsidianSite.document.postLoadInit();
 

@@ -353,7 +353,8 @@ body.theme-light .tree-container::-webkit-scrollbar-thumb:hover {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 0 var(--sidebar-margin);
+	/* 不再左右内缩，搜索框与下方文件树左对齐（浮动侧边栏模式在 deferred.css 中另有内边距） */
+	padding: 0;
 	margin-bottom: 8px;
 	min-width: var(--sidebar-width);
 }
@@ -2752,8 +2753,7 @@ body.theme-light .excalidraw-plugin svg.light {
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 0.62rem;
 	background: color-mix(in srgb, var(--background-primary) 80%, transparent);
-	backdrop-filter: blur(10px);
-	-webkit-backdrop-filter: blur(10px);
+	/* 毛玻璃只在设置了背景图时开启（见 global-variable-styles.ts），纯色背景上看不出效果，却会拖慢滚动 */
 	box-shadow: none;
 	color: var(--text-normal) !important;
 	text-decoration: none !important;

@@ -5,6 +5,9 @@ export const language: i18n =
 	cancel: "取消",
 	browse: "浏览",
 	pathInputPlaceholder: "输入或浏览路径...",
+	exportProgress: {
+		remaining: "预计剩余 {0}",
+	},
 	pathValidations:
 	{
 		noEmpty: "路径不能为空",

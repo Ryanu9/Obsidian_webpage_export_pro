@@ -34,6 +34,8 @@ export class Website
 	public fileTreeAsset: AssetLoader;
 	public webpageTemplate: WebpageTemplate;
 	public exportOptions: ExportPipelineOptions;
+	// load() 先按全部源文件数为构建阶段预留进度；build() 确定实际要构建的页面后再修正
+	private reservedBuildProgress = 0;
 
 	constructor(destination: Path | string, options?: ExportPipelineOptions)
 	{
@@ -139,7 +141,8 @@ export class Website
 	public async load(files?: TFile[]): Promise<this>
 	{
 		ExportLog.resetProgress();
-		ExportLog.addToProgressCap((files?.length ?? 0));
+		this.reservedBuildProgress = files?.length ?? 0;
+		ExportLog.addToProgressCap(this.reservedBuildProgress);
 		ExportLog.addToProgressCap((files?.length ?? 0) * 0.1);
 
 		this.sourceFiles = files?.filter((file) => file) ?? [];
@@ -336,6 +339,11 @@ export class Website
 			}
 		}
 
+		// 实际只构建新增/有改动的页面（附件也不需要构建），按真实页数修正进度总量。
+		// 否则增量导出时进度条会长时间停在百分之十几，最后一下跳到结束
+		ExportLog.addToProgressCap(webpages.length - this.reservedBuildProgress);
+		this.reservedBuildProgress = webpages.length;
+
 		const downloads = AssetHandler.getDownloads(this.destination, this.exportOptions);
 		this.index.addFiles(downloads);
 
@@ -348,7 +356,14 @@ export class Website
 			ExportLog.progress(1, "Building Webpages", webpage.source.path);
 
 			const rendered = await webpage.renderDocument();
-			if (!rendered) continue;
+			if (!rendered)
+			{
+				// 页面在加载阶段就登记进了索引。渲染失败时如果不移除，metadata.json 会把它记成"已导出"：
+				// 前端以为页面存在、跳转后 404，下次增量导出又因为源文件没改动而永远不再重试
+				ExportLog.warning(`Skipped ${webpage.source.path}: rendering failed, it will be retried on the next export.`);
+				await this.index.removeFile(webpage);
+				continue;
+			}
 			await Utils.delay(0);
 			
 			const attachments = await webpage.getAttachments();

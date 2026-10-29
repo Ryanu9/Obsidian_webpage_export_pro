@@ -176,18 +176,44 @@ export class LongImageCollapse {
     }
 
     /**
+     * 批量处理文档中的图片（文档初始化时调用）。
+     * 带宽高属性（导出时写入）或已加载的图片，此时的布局高度就是最终显示高度，可以立即判断是否折叠；
+     * 先统一读取高度再统一修改 DOM，整批只触发一次布局。其余图片等加载完成后再判断。
+     */
+    public processImages(images: HTMLImageElement[]): void {
+        const candidates = images.filter((img) =>
+            !img.classList.contains("long-image-processed") &&
+            !img.classList.contains("callout-icon") &&
+            !img.classList.contains("file-list-item-icon"));
+
+        const sized = new Set(candidates.filter((img) =>
+            (img.hasAttribute("width") && img.hasAttribute("height")) || (img.complete && img.naturalHeight > 0)));
+        const sizedList = Array.from(sized);
+        const heights = sizedList.map((img) => img.offsetHeight);
+
+        sizedList.forEach((img, i) => {
+            // 高度为 0 说明图片当前不可见（比如在折叠的 callout 里），等它加载（展开后才会触发）时再判断
+            if (heights[i] > 0) this.collapseIfLong(img, heights[i]);
+            else this.processSingleImage(img);
+        });
+
+        candidates
+            .filter((img) => !sized.has(img))
+            .forEach((img) => this.processSingleImage(img));
+    }
+
+    /**
      * 处理单个图片
      */
     private processImage(img: HTMLImageElement): void {
+        // 使用显示高度判断（因为可能有CSS缩放）
+        const displayHeight = img.offsetHeight;
+        this.collapseIfLong(img, displayHeight > 0 ? displayHeight : img.naturalHeight);
+    }
+
+    private collapseIfLong(img: HTMLImageElement, effectiveHeight: number): void {
         // 标记为已处理
         img.classList.add("long-image-processed");
-
-        // 检查图片高度是否超过阈值
-        const naturalHeight = img.naturalHeight;
-        const displayHeight = img.offsetHeight;
-
-        // 使用显示高度判断（因为可能有CSS缩放）
-        const effectiveHeight = displayHeight > 0 ? displayHeight : naturalHeight;
 
         if (effectiveHeight <= this.collapseThreshold) {
             return; // 图片高度未超过阈值，不需要折叠

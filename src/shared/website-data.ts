@@ -49,7 +49,6 @@ export interface FileData {
 }
 
 export interface WebpageData extends FileData {
-	headers: { heading: string, level: number, id: string }[];
 	aliases: string[];
 	inlineTags: string[];
 	frontmatterTags: string[];

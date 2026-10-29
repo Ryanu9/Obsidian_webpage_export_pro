@@ -79,6 +79,10 @@ export class ObsidianWebsite {
 	private readonly minMobileTocHeadingCount = 2;
 	private sharedSearchIndex: MiniSearch | undefined = undefined;
 	private searchIndexPromise: Promise<MiniSearch | undefined> | undefined = undefined;
+	// 悬停/触摸链接时预取的页面 HTML（按 pathname），点击后 SPA 跳转直接复用，按插入顺序淘汰
+	private prefetchedPages = new Map<string, Promise<string | undefined>>();
+	private initStarted = false;
+	private static readonly maxPrefetchedPages = 20;
 	private graphViewInitPromise: Promise<GraphView | undefined> | undefined = undefined;
 	private fileTreeInitPromise: Promise<void> | undefined = undefined;
 
@@ -94,7 +98,16 @@ export class ObsidianWebsite {
 	}
 
 	public async init() {
-		window.addEventListener("load", () => ObsidianSite.onInit());
+		// 以前要等 window.load（首屏图片、字体等全部下载完）才初始化，这段时间里点链接是整页刷新、
+		// 代码块没有工具栏、目录不会高亮。现在只要 DOM 解析完、异步样式表生效就开始；
+		// 万一某个样式表加载失败一直等不到，仍以 load 事件兜底，最坏情况和以前一样。
+		const start = () => {
+			if (this.initStarted) return;
+			this.initStarted = true;
+			void ObsidianSite.onInit();
+		};
+		window.addEventListener("load", start, { once: true });
+		void this.whenDomAndStylesReady().then(start);
 
 		if (this.isHttp) {
 			this.metadata = (await this.loadWebsiteData()) as WebsiteData;
@@ -103,6 +116,20 @@ export class ObsidianWebsite {
 				return;
 			}
 		}
+	}
+
+	/**
+	 * 页面模板里的 CSS 以 rel="preload" + onload 切换为 stylesheet 的方式异步加载。
+	 * 初始化时要测量布局（代码块折叠、长图折叠、侧边栏等），所以必须等这些样式表都生效。
+	 */
+	private async whenDomAndStylesReady(): Promise<void> {
+		if (document.readyState === "loading") {
+			await new Promise<void>((resolve) => document.addEventListener("DOMContentLoaded", () => resolve(), { once: true }));
+		}
+
+		// 已经由 load 事件兜底启动时就不必再轮询
+		await waitUntil(() => this.initStarted || Array.from(document.querySelectorAll<HTMLLinkElement>('link[as="style"], link[rel="stylesheet"]'))
+			.every((link) => link.rel === "stylesheet" && link.sheet != null), 16);
 	}
 
 	private async onInit() {
@@ -135,7 +162,8 @@ export class ObsidianWebsite {
 		const fileTreeEl = document.querySelector(
 			"#file-explorer"
 		) as HTMLElement;
-		const outlineTreeEl = document.querySelector("#outline") as HTMLElement;
+		// 加密页可能在初始化前就已用会话密码解锁，此时直接换上解密出的大纲
+		const outlineTreeEl = this.swapInEncryptedOutline() ?? document.querySelector("#outline") as HTMLElement;
 		const leftSidebarEl = document.querySelector(
 			".sidebar#left-sidebar"
 		) as HTMLElement;
@@ -864,6 +892,8 @@ export class ObsidianWebsite {
 		if (newOutlineEl) {
 			newOutlineEl = document.adoptNode(newOutlineEl);
 			document.querySelector("#outline")?.replaceWith(newOutlineEl);
+			// 解锁脚本可能已抢先解密完成，此时页面里已有解密出的大纲，直接换上
+			newOutlineEl = this.swapInEncryptedOutline() ?? newOutlineEl;
 			this.initOutlineTreeDeferred(newOutlineEl);
 		}
 
@@ -919,10 +949,43 @@ export class ObsidianWebsite {
 		return new URL(pathname, document.baseURI).href;
 	}
 
+	/**
+	 * 预取站内页面：用户悬停或按下链接时就开始下载，点击后的跳转不必再等网络请求。
+	 * 只在 http(s) 下生效，并尊重浏览器的省流量模式。
+	 */
+	public prefetch(url: string) {
+		if (!this.isHttp || !this.metadata) return;
+		if ((navigator as any).connection?.saveData) return;
+
+		const pathname = LinkHandler.getPathnameFromURL(url);
+		if (!pathname || this.prefetchedPages.has(pathname)) return;
+		if (pathname == this.document?.pathname || !this.documentExists(pathname)) return;
+
+		const request = fetch(pathname)
+			.then((resp) => resp.ok ? resp.text() : undefined)
+			.catch(() => undefined);
+		this.prefetchedPages.set(pathname, request);
+
+		if (this.prefetchedPages.size > ObsidianWebsite.maxPrefetchedPages) {
+			const oldest = this.prefetchedPages.keys().next().value;
+			if (oldest !== undefined) this.prefetchedPages.delete(oldest);
+		}
+	}
+
 	public async fetch(url: string): Promise<Response | undefined> {
 		url = LinkHandler.getPathnameFromURL(url);
 
 		if (this.isHttp || url.startsWith("http")) {
+			const prefetched = this.prefetchedPages.get(url);
+			if (prefetched) {
+				const text = await prefetched;
+				if (text !== undefined) {
+					return new Response(text, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+				}
+				// 预取失败时丢弃缓存，走正常请求
+				this.prefetchedPages.delete(url);
+			}
+
 			const req = await fetch(url);
 			if (req.ok) {
 				return req;
@@ -1131,6 +1194,28 @@ export class ObsidianWebsite {
 		}, 600);
 	}
 
+	/**
+	 * 加密页导出时只带一个空的大纲占位，真实大纲以 <template data-encrypted-outline> 的形式随正文一起加密。
+	 * 页面解密后用它替换占位；没有占位或尚未解密时返回 undefined。
+	 */
+	private swapInEncryptedOutline(): HTMLElement | undefined {
+		const placeholder = document.querySelector("#outline[data-encrypted-outline-placeholder]");
+		const template = document.querySelector("#center-content template[data-encrypted-outline]") as HTMLTemplateElement | null;
+		const outlineEl = template?.content.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
+		if (!placeholder || !outlineEl) return undefined;
+
+		placeholder.replaceWith(outlineEl);
+		return outlineEl;
+	}
+
+	/** 由加密页的解锁脚本在解密成功后调用 */
+	public restoreEncryptedOutline() {
+		const outlineEl = this.swapInEncryptedOutline();
+		if (!outlineEl) return;
+
+		this.outlineTree = new Tree(outlineEl, 1);
+	}
+
 	public getLocalDataFromId(id: string): any | undefined {
 		const el = document.getElementById(id);
 		if (!el) return;
@@ -1225,6 +1310,35 @@ export class ObsidianWebsite {
 	private onEndResize() {
 		this.graphView?.graphRenderer?.autoResizeCanvas();
 		document.body.classList.toggle("resizing", false);
+		// 侧边栏宽度有过渡动画，停止调整窗口后再对齐一次
+		this.syncNavbarInsets();
+	}
+
+	/**
+	 * 让顶部导航栏与下方三栏对齐：导航文字与左栏左缘对齐，右侧按钮与右栏右缘对齐。
+	 * 三栏在宽屏上整体居中、在中等宽度下贴着 --layout-gutter，位置随窗口宽度变化，所以测量后写入 CSS 变量。
+	 * 浮动侧边栏（平板/手机）模式下恢复导航栏默认内边距。
+	 */
+	private syncNavbarInsets() {
+		const navbar = document.querySelector(".website-navbar") as HTMLElement | null;
+		if (!navbar) return;
+
+		if (document.body.classList.contains("floating-sidebars")) {
+			navbar.style.removeProperty("--navbar-inset-left");
+			navbar.style.removeProperty("--navbar-inset-right");
+			return;
+		}
+
+		const navbarRect = navbar.getBoundingClientRect();
+		const leftEdge = (this.leftSidebar?.containerEl ?? this.centerContentEl).getBoundingClientRect().left;
+		const rightEdge = (this.rightSidebar?.containerEl ?? this.centerContentEl).getBoundingClientRect().right;
+
+		// 导航链接自带左内边距，减掉它，让链接文字（而不是链接的点击区域）与左栏对齐
+		const firstLink = navbar.querySelector(".navbar-link") as HTMLElement | null;
+		const linkPadding = firstLink ? parseFloat(getComputedStyle(firstLink).paddingLeft) || 0 : 0;
+
+		navbar.style.setProperty("--navbar-inset-left", `${Math.max(0, Math.round(leftEdge - navbarRect.left - linkPadding))}px`);
+		navbar.style.setProperty("--navbar-inset-right", `${Math.max(0, Math.round(navbarRect.right - rightEdge))}px`);
 	}
 
 	private onStartResize() {
@@ -1285,11 +1399,9 @@ export class ObsidianWebsite {
 				this.rightSidebar.containerEl
 			)
 			: 0;
-		const smallScreenLeftEdgeInset = Math.min(
-			Math.max(window.innerWidth * 0.02, 12),
-			24
-		);
-		const smallScreenRightEdgeInset = smallScreenLeftEdgeInset / 4;
+		// 三栏与视口边缘的外边距（deferred.css 中的 --layout-gutter），断点计算要把左右两侧都算进去，
+		// 否则加了外边距后，在临界宽度附近正文会被挤到可读宽度以下
+		const layoutGutter = cssLength(bodyStyle.getPropertyValue("--layout-gutter"), "24px", this.centerContentEl);
 		const smallScreenLeftColumnGap = Math.min(
 			Math.max(window.innerWidth * 0.008, 4),
 			10
@@ -1305,14 +1417,15 @@ export class ObsidianWebsite {
 		const centerContentCollapseWidth =
 			minReadableDocWidth + getLengthInPixels("3em", this.centerContentEl);
 		const largeScreenMinWidth = Math.max(
-			centerContentCollapseWidth + leftWidth + rightWidth,
+			centerContentCollapseWidth + leftWidth + rightWidth + layoutGutter * 2,
 			1025
 		);
 		const smallScreenMinWidth = Math.max(
 			centerContentCollapseWidth +
 				rightWidth +
+				smallScreenLeftColumnGap +
 				smallScreenRightColumnGap +
-				smallScreenRightEdgeInset,
+				layoutGutter * 2,
 			769
 		);
 		const tabletMinWidth = 481;
@@ -1362,6 +1475,9 @@ export class ObsidianWebsite {
 			if (this.leftSidebar) this.leftSidebar.collapsed = true;
 			if (this.rightSidebar) this.rightSidebar.collapsed = true;
 		}
+
+		// 断点类名切换后的下一帧再测量三栏位置
+		requestAnimationFrame(() => this.syncNavbarInsets());
 
 		this.lastScreenWidth = window.innerWidth;
 

@@ -66,10 +66,13 @@ export class GlobalVariableStyles extends AssetLoader
         const darkHasEffect = darkBlur > 0 || darkOpacity < 1;
 
         let css = "";
+        // 首页卡片的毛玻璃只有叠在背景图上才看得出效果，因此只为设置了背景图的主题开启
+        const blurredCardSelectors: string[] = [];
 
         // Use ::before pseudo-element for blur/opacity support
         if (lightUrl.length > 0)
         {
+            blurredCardSelectors.push("body.theme-light .featured-card");
             css += `
             body.theme-light
             {
@@ -96,6 +99,7 @@ export class GlobalVariableStyles extends AssetLoader
 
         if (darkUrl.length > 0)
         {
+            blurredCardSelectors.push("body.theme-dark .featured-card");
             css += `
             body.theme-dark
             {
@@ -128,6 +132,7 @@ export class GlobalVariableStyles extends AssetLoader
         const fbHasEffect = fbBlur > 0 || fbOpacity < 1;
         if (fallbackUrl.length > 0 && (lightUrl.length === 0 || darkUrl.length === 0))
         {
+            blurredCardSelectors.push("body:not(.theme-light):not(.theme-dark) .featured-card");
             css += `
             body:not(.theme-light):not(.theme-dark)
             {
@@ -151,6 +156,14 @@ export class GlobalVariableStyles extends AssetLoader
             }
             `;
         }
+
+        css += `
+            ${blurredCardSelectors.join(",\n            ")}
+            {
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+            }
+            `;
 
         return css;
     }

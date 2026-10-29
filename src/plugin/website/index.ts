@@ -61,6 +61,10 @@ export class Index {
 			if (metadata) {
 				this.oldWebsiteData = JSON.parse(metadata) as WebsiteData;
 				this.websiteData = JSON.parse(metadata) as WebsiteData;
+				// 旧版本导出的条目带有 headers，未变动的页面会原样沿用，这里统一清掉
+				for (const webpage of Object.values(this.websiteData.webpages ?? {})) {
+					delete (webpage as { headers?: unknown }).headers;
+				}
 
 				this.deletedFiles = this.oldWebsiteData.allFiles ?? [];
 			}
@@ -260,7 +264,7 @@ export class Index {
 		else {
 			const oldData = this.getOldFile(key);
 			if (oldData) {
-				if (oldData.modifiedTime != file.sourceStat.mtime || oldData.sourceSize != file.sourceStat.size || this.webpageCacheMetadataChanged(file, key)) {
+				if (oldData.modifiedTime != file.sourceStat.mtime || oldData.sourceSize != file.sourceStat.size || this.webpageCacheMetadataChanged(file, key) || this.webpageMissingOnDisk(file, key)) {
 					if (!this.updatedFiles.includes(file)) this.updatedFiles.push(file);
 					updatedFile = true;
 				}
@@ -307,6 +311,15 @@ export class Index {
 				this.updateAttachment(file);
 			}
 		}
+	}
+
+	/**
+	 * metadata.json 里记着、磁盘上却没有对应 HTML 的页面（以前渲染失败但仍被登记，或被手动删除），
+	 * 源文件没改动也要重新生成，否则会一直 404
+	 */
+	private webpageMissingOnDisk(file: Attachment | Webpage, key: string): boolean {
+		if (!(file instanceof Webpage) || this.exportOptions.combineAsSingleFile) return false;
+		return !new Path(key, this.website.destination.path).exists;
 	}
 
 	private webpageCacheMetadataChanged(file: Attachment | Webpage, key: string): boolean {
@@ -416,7 +429,7 @@ export class Index {
 			webpageInfo.aliases = webpage.outputData.aliases;
 			webpageInfo.inlineTags = webpage.outputData.inlineTags;
 			webpageInfo.frontmatterTags = webpage.outputData.frontmatterTags;
-			webpageInfo.headers = await webpage.outputData.renderedHeadings;
+			// 标题列表不写入 metadata.json：前端不读取（搜索用 search-index.json 里的 headers），只会增大每次首屏要下载的文件
 			webpageInfo.links = webpage.outputData.linksToOtherFiles;
 			webpageInfo.author = webpage.outputData.author;
 			webpageInfo.coverImageURL = webpage.outputData.coverImageURL;
