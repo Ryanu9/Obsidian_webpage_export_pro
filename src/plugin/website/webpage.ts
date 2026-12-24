@@ -89,6 +89,15 @@ export class Webpage extends Attachment {
 		return this.encryptionPasswords.length > 0;
 	}
 
+	/** 要求加密却没有任何可用密码：既无法加密，也不能当作普通页面明文导出 */
+	public get isLockedWithoutPassword(): boolean {
+		return this.isLocked && this.encryptionPasswords.length === 0;
+	}
+
+	private get isLocked(): boolean {
+		return this.exportOptions.enablePageEncryption && this.frontmatter["locked"] === true;
+	}
+
 	public get encryptionCacheKey(): string | undefined {
 		const encryptionPasswords = this.encryptionPasswords;
 		if (encryptionPasswords.length === 0) return undefined;
@@ -123,7 +132,10 @@ export class Webpage extends Attachment {
 		return crypto.createHmac("sha256", secret).update(payload).digest("hex");
 	}
 
-	public async generateOutput() {
+	/**
+	 * @returns 页面要求加密但没有加密成功时返回 false，此时不会产生任何输出，调用方不能写盘
+	 */
+	public async generateOutput(): Promise<boolean> {
 		const output = new WebpageOutputData();
 		const encryptionPasswords = this.encryptionPasswords;
 		const isEncryptedPage = encryptionPasswords.length > 0;
@@ -154,9 +166,9 @@ export class Webpage extends Attachment {
 		// --------------------------------------------------------------------------------
 		// Page Encryption Logic (在生成安全的公开 metadata 之后执行)
 		// --------------------------------------------------------------------------------
+		let encryptionSucceeded = false;
 		if (this.exportOptions.enablePageEncryption) {
-			const locked = this.frontmatter?.["locked"] === true;
-			if (locked) {
+			if (this.isLocked) {
 				if (encryptionPasswords.length > 0) {
 					const centerContent = this.pageDocument.querySelector("#center-content");
 					if (centerContent) {
@@ -226,6 +238,7 @@ export class Webpage extends Attachment {
 							scriptEl.textContent = LockScreen.generateDecryptionScript(encryptedData);
 							scriptEl.setAttribute("data-unlock-script", "true"); // Mark for SPA handling
 							this.pageDocument.body.appendChild(scriptEl);
+							encryptionSucceeded = true;
 
 							ExportLog.log(`Encrypted page: ${this.source.path} (${encryptionPasswords.length} password${encryptionPasswords.length === 1 ? "" : "s"})`, "Encryption");
 						}
@@ -240,16 +253,19 @@ export class Webpage extends Attachment {
 			}
 		}
 
+		// 只有确认加密成功的加锁页面才允许输出，任何一步没走通都不能退回明文
+		if (this.isLocked && !encryptionSucceeded) return false;
+
 		// 获取最终的 HTML（可能已加密）
 		output.html = this.html;
 		this.data = output.html;
 
 		this.outputData = output;
+		return true;
 	}
 
 	private get encryptionPasswords(): string[] {
-		if (!this.exportOptions.enablePageEncryption) return [];
-		if (this.frontmatter?.["locked"] !== true) return [];
+		if (!this.isLocked) return [];
 
 		const frontmatterPassword = this.frontmatter?.["password"]?.toString().trim();
 		const defaultPassword = this.exportOptions.defaultEncryptionPassword?.trim();
@@ -615,7 +631,7 @@ export class Webpage extends Attachment {
 
 		this.pageDocument.documentElement.lang = moment.locale();
 
-		await this.generateOutput();
+		if (!await this.generateOutput()) return undefined;
 
 		return this;
 	}

@@ -6,6 +6,7 @@ import { Settings, SettingsPage } from "src/plugin/settings/settings";
 import { Path } from "src/plugin/utils/path";
 import { SimpleFileListGenerator } from "src/plugin/features/simple-list-generator";
 import { DataviewRenderer } from "./dataview-renderer";
+import { RenderCache, RenderedNote } from "./render-cache";
 import { Utils } from "../utils/utils";
 import { AssetLoader } from "../asset-loaders/base-asset";
 import { AssetType } from "../asset-loaders/asset-types";
@@ -124,6 +125,9 @@ export namespace _MarkdownRendererInternal {
 	const errorBoxColor = "rgba(var(--color-red-rgb), 0.15)";
 	export const arrowHTML = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' class='svg-icon right-triangle'><path d='M3 8L12 17L21 8'></path></svg>";
 
+	/** 等待一篇笔记渲染完成的上限（毫秒） */
+	const renderTimeout = 15000;
+
 	export function checkCancelled(): boolean {
 		if (_MarkdownRendererInternal.cancelled || !_MarkdownRendererInternal.renderLeaf) {
 			ExportLog.log("cancelled");
@@ -170,6 +174,13 @@ export namespace _MarkdownRendererInternal {
 			return { contentEl: await createMediaPage(file, options), viewType: "attachment" };
 		}
 
+		// 用渲染函数自身的源码作为版本：改了渲染逻辑，旧缓存自动作废
+		const cacheKey = file.extension == "md" && !options.useFallbackRenderer ? RenderCache.keyFor(file, renderMarkdownView.toString()) : undefined;
+		const cached = cacheKey ? await RenderCache.load(file, cacheKey) : undefined;
+		if (cached) {
+			return { contentEl: await createMarkdownDocument(cached, null, file, options), viewType: "markdown" };
+		}
+
 		const loneFile = !batchStarted;
 		if (loneFile) {
 			ExportLog.log("Exporting single file, starting batch");
@@ -195,7 +206,7 @@ export namespace _MarkdownRendererInternal {
 			case "markdown":
 				// @ts-ignore
 				const preview = view.previewMode;
-				html = await renderMarkdownView(preview, options);
+				html = await renderMarkdownView(preview, options, cacheKey);
 				break;
 			case "kanban":
 				html = await renderGeneric(view, options);
@@ -368,8 +379,8 @@ export namespace _MarkdownRendererInternal {
 			}
 		}
 
-		// @ts-ignore
-		await Promise.all(promises);
+		// 出错或一直不结束的插件代码块不能让导出中断或卡死
+		await Promise.race([Promise.allSettled(promises), delay(renderTimeout)]);
 
 		// refold callouts
 		for (const callout of foldedCallouts) {
@@ -411,7 +422,10 @@ export namespace _MarkdownRendererInternal {
 		return newMarkdownEl;
 	}
 
-	export async function renderMarkdownView(preview: MarkdownPreviewView, options: MarkdownRendererOptions): Promise<HTMLElement | undefined> {
+	/**
+	 * @param cacheKey 传入时，把 Obsidian 的渲染结果存入 RenderCache
+	 */
+	export async function renderMarkdownView(preview: MarkdownPreviewView, options: MarkdownRendererOptions, cacheKey?: string): Promise<HTMLElement | undefined> {
 		// @ts-ignore
 		if (preview.show)
 			// @ts-ignore
@@ -456,21 +470,9 @@ export namespace _MarkdownRendererInternal {
 		}[];
 
 		// @ts-ignore
-		const newMarkdownEl = batchDocument.body.createDiv({
-			attr: {
-				// @ts-ignore
-				class: "obsidian-document " + (preview.renderer?.previewEl?.className ?? ""),
-			},
-		});
-		const newSizerEl = newMarkdownEl.createDiv({
-			attr: { class: "markdown-preview-sizer markdown-preview-section" },
-		});
-
-		if (!newMarkdownEl || !newSizerEl)
-			return failRender(
-				preview.file,
-				"Please specify a container element, or enable keepViewContainer!"
-			);
+		const previewClass: string = preview.renderer?.previewEl?.className ?? "";
+		// 有内容没渲染完整时不能存入缓存，否则下次会一直用残缺的结果
+		let complete = true;
 
 		const previewEl: HTMLElement = renderer.previewEl;
 		const sizerEl: HTMLElement =
@@ -480,14 +482,10 @@ export namespace _MarkdownRendererInternal {
 		await Utils.delay(16);
 
 		let rendered = false;
-		// @ts-ignore
-		preview.renderer.onRendered(() => {
-			console.log("Rendered");
-			rendered = true;
-		});
-
+		// 必须先触发重新渲染再登记回调：没有渲染任务在排队时，onRendered 会立刻执行回调，等于没有等待
 		// @ts-ignore
 		preview.rerender(true);
+		renderer.onRendered(() => rendered = true);
 
 		await Utils.delay(5);
 
@@ -496,14 +494,20 @@ export namespace _MarkdownRendererInternal {
 		await Utils.delay(5);
 
 		// wait for rendering to finish using callback
+		// Obsidian 要等笔记里的图片和插件的异步代码块全部加载完才会回调，读盘慢或电脑正忙时几秒都很正常
 		let renderSuccess = await waitUntil(
 			() => rendered || checkCancelled(),
-			2000,
+			renderTimeout,
 			16
 		);
 		if (checkCancelled()) return undefined;
-		if (!renderSuccess)
-			return failRender(preview.file, "Failed to render preview!");
+		if (!renderSuccess) {
+			// 有内容一直没加载完，但正文通常已经渲染好了：照常导出，不能因此丢掉整个页面
+			complete = false;
+			ExportLog.warning(`Some content in ${preview.file?.path ?? "custom markdown"} did not finish loading, the exported page may be incomplete.`);
+			// 标签页被切走时 Obsidian 不会渲染正文，备用渲染不受影响
+			if (renderer.sections.some((section: { rendered: boolean }) => !section.rendered)) return renderMarkdownViewFallback(preview, options);
+		}
 
 		// @ts-ignore
 		const foldedCallouts: HTMLElement[] = [];
@@ -526,11 +530,11 @@ export namespace _MarkdownRendererInternal {
 		ExportLog.log("Waiting for all sections to be counted...");
 		var sectionsSuccess = await waitUntil(
 			() => {
-				console.log(sizerEl.children.length, sections.length);
-				return (
-					sizerEl.children.length >= sections.length ||
-					checkCancelled()
-				);
+				if (sizerEl.children.length >= sections.length || checkCancelled()) return true;
+				// Obsidian 只放入视口附近的段落。高度在渲染过程中会变，要把预览区重新撑到和内容一样高
+				previewEl.style.minHeight = sizerEl.style.minHeight;
+				renderer.updateVirtualDisplay();
+				return false;
 			},
 			4000,
 			5
@@ -590,6 +594,7 @@ export namespace _MarkdownRendererInternal {
 			preview.containerEl.querySelector(".markdown-preview-pusher") &&
 			!preview.containerEl.querySelector(".markdown-preview-pusher + *")
 		) {
+			complete = false;
 			ExportLog.warning(
 				"Transclusions were not rendered correctly in file " +
 					preview.file.name +
@@ -615,6 +620,7 @@ export namespace _MarkdownRendererInternal {
 				"[class^='block-language-']:empty"
 			)
 		);
+		if (invalidPluginBlocks.length > 0) complete = false;
 		for (const block of invalidPluginBlocks) {
 			ExportLog.warning(
 				`Plugin element ${
@@ -639,7 +645,10 @@ export namespace _MarkdownRendererInternal {
 				1000,
 				16
 			);
-			if (!canvasSuccess) continue;
+			if (!canvasSuccess) {
+				complete = false;
+				continue;
+			}
 
 			const data = canvas.toDataURL();
 
@@ -655,27 +664,22 @@ export namespace _MarkdownRendererInternal {
 			callout.style.display = "none";
 		}
 
-		newSizerEl.empty();
+		const note: RenderedNote = { previewClass, sizerHtml: sizerEl.innerHTML };
+		const banner = preview.containerEl.querySelector(".obsidian-banner-wrapper");
+		if (cacheKey && complete && !banner && RenderCache.isCacheable(sizerEl)) RenderCache.save(preview.file, cacheKey, note);
 
-		// create the markdown-preview-pusher element
-		if (options.createPusherElement) {
-			newSizerEl.createDiv({
-				attr: {
-					class: "markdown-pusher",
-					style: "width: 1px; height: 0.1px; margin-bottom: 0px;",
-				},
-			});
-		}
+		return createMarkdownDocument(note, banner, preview.file, options);
+	}
 
-		newSizerEl.innerHTML = sizerEl.innerHTML;
+	/** 用 Obsidian 的渲染结果（刚渲染的或缓存里的）生成页面内容，并加上标题 */
+	async function createMarkdownDocument(note: RenderedNote, banner: Element | null, file: TFile, options: MarkdownRendererOptions): Promise<HTMLElement> {
+		const newMarkdownEl = batchDocument.body.createDiv({ attr: { class: "obsidian-document " + note.previewClass } });
+		const newSizerEl = newMarkdownEl.createDiv({ attr: { class: "markdown-preview-sizer markdown-preview-section" } });
+		newSizerEl.innerHTML = note.sizerHtml;
 
-		// get banner plugin banner and insert it before the sizer element
-		const banner = preview.containerEl.querySelector(
-			".obsidian-banner-wrapper"
-		);
-		if (banner) {
-			newSizerEl.before(banner);
-		}
+		// insert the banner plugin's banner before the sizer element
+		if (banner) newSizerEl.before(banner);
+
 		// if we aren't keeping the view element then only keep the content of the sizer element
 		if (options.createDocumentContainer === false) {
 			newMarkdownEl.outerHTML = newSizerEl.innerHTML;
@@ -684,24 +688,10 @@ export namespace _MarkdownRendererInternal {
 		options.container?.appendChild(newMarkdownEl);
 
 		if (options.unifyTitleFormat) {
-			let title = await _MarkdownRendererInternal.getTitleForFile(
-				preview.file
-			);
-			let icon = await _MarkdownRendererInternal.getIconForFile(
-				preview.file
-			);
-			let iconSVG =
-				(await MarkdownRendererAPI.renderMarkdownSimple(icon.icon)) ??
-				icon.icon;
-			_MarkdownRendererInternal.addTitle(
-				options.container ?? newMarkdownEl,
-				title.title,
-				title.isDefault,
-				iconSVG,
-				icon.isDefault,
-				preview.file,
-				options
-			);
+			const title = await _MarkdownRendererInternal.getTitleForFile(file);
+			const icon = await _MarkdownRendererInternal.getIconForFile(file);
+			const iconSVG = (await MarkdownRendererAPI.renderMarkdownSimple(icon.icon)) ?? icon.icon;
+			await _MarkdownRendererInternal.addTitle(options.container ?? newMarkdownEl, title.title, title.isDefault, iconSVG, icon.isDefault, file, options);
 		}
 
 		return newMarkdownEl;
@@ -1268,6 +1258,40 @@ export namespace _MarkdownRendererInternal {
 		}
 	}
 
+	let restoreAnimationFrames: (() => void) | undefined;
+
+	/**
+	 * 窗口被其他窗口完全盖住或最小化时，浏览器不再触发动画帧，Obsidian 的渲染回调就一直不来：
+	 * 每个页面白等到超时，然后被跳过。导出期间给每个动画帧加一个定时器兜底。
+	 * @returns 恢复原状的函数
+	 */
+	function keepAnimationFramesRunning(win: Window): () => void {
+		const { requestAnimationFrame, cancelAnimationFrame } = win;
+		const fallbacks = new Map<number, number>();
+
+		win.requestAnimationFrame = (callback) => {
+			const run = (time: number) => {
+				win.clearTimeout(fallbacks.get(id));
+				fallbacks.delete(id);
+				cancelAnimationFrame.call(win, id);
+				callback(time);
+			};
+			const id = requestAnimationFrame.call(win, run);
+			fallbacks.set(id, win.setTimeout(() => run(win.performance.now()), win.document.hidden ? 16 : 100));
+			return id;
+		};
+		win.cancelAnimationFrame = (id) => {
+			win.clearTimeout(fallbacks.get(id));
+			fallbacks.delete(id);
+			cancelAnimationFrame.call(win, id);
+		};
+
+		return () => {
+			win.requestAnimationFrame = requestAnimationFrame;
+			win.cancelAnimationFrame = cancelAnimationFrame;
+		};
+	}
+
 	export async function beginBatch(options: MarkdownRendererOptions) {
 		if (batchStarted) return;
 
@@ -1307,6 +1331,7 @@ export namespace _MarkdownRendererInternal {
 		// @ts-ignore
 		electronWindow = obsidianWindow.electronWindow as electron.BrowserWindow;
 		electronWindow.webContents.setBackgroundThrottling(false);
+		restoreAnimationFrames = keepAnimationFramesRunning(obsidianWindow);
 
 		document.body.classList.add("html-export-running");
 
@@ -1326,6 +1351,8 @@ export namespace _MarkdownRendererInternal {
 
 		document.body.classList.remove("html-export-running");
 		electronWindow?.webContents.setBackgroundThrottling(true);
+		restoreAnimationFrames?.();
+		restoreAnimationFrames = undefined;
 
 		if (renderLeaf) {
 			if (!errorInBatch) {

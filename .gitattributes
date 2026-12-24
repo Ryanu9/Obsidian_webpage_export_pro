@@ -1,0 +1,2 @@
+# Keep LF in the repo and in every working tree, whatever core.autocrlf says (Windows and WSL share this checkout)
+* text=auto eol=lf

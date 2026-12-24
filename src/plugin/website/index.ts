@@ -5,6 +5,10 @@ import { Notice, TFile } from "obsidian";
 import { ExportPipelineOptions } from "src/plugin/website/pipeline-options.js";
 import { AssetHandler } from "src/plugin/asset-loaders/asset-handler";
 import { ExportLog } from "src/plugin/render-api/render-api";
+import { RenderCache } from "src/plugin/render-api/render-cache";
+import { Settings } from "src/plugin/settings/settings";
+import pageCodeHash from "page-code-hash";
+import * as crypto from "crypto";
 import Minisearch from 'minisearch';
 import { Path } from "src/plugin/utils/path";
 import HTMLExportPlugin from "src/plugin/main";
@@ -28,6 +32,8 @@ export class Index {
 			idField: 'path',
 			fields: ['title', 'aliases', 'headers', 'tags', 'path', 'content'],
 			storeFields: ['title', 'aliases', 'headers', 'tags', 'path', 'content', 'encrypted'],
+			// 自动清理在后台分批进行，和导出中不断的增删并发时会出错，之后的清理也全部失效；改为 finalize() 里统一清理
+			autoVacuum: false as const,
 			processTerm: (term: any, _fieldName: any) =>
 				this.stopWords.includes(term) ? null : term.toLowerCase()
 		}
@@ -48,6 +54,11 @@ export class Index {
 	public newFiles: Attachment[] = [];
 	public updatedFiles: Attachment[] = [];
 	public allFiles: Attachment[] = [];
+	/** 要求加密却无法加密、因此没有导出的页面 */
+	public withheldPages: { webpage: Webpage, reason: string }[] = [];
+
+	/** 上次导出之后，插件代码或导出设置有了会影响页面的变化，所有页面都要重新生成 */
+	private pagesOutdated = false;
 
 	public async load(website: Website, options: ExportPipelineOptions) {
 		this.website = website;
@@ -116,6 +127,8 @@ export class Index {
 			this.websiteData.themeName = this.website.exportOptions.themeName ?? "Default";
 			this.websiteData.bodyClasses = await WebpageTemplate.getValidBodyClasses() ?? "";
 			this.websiteData.hasFavicon = this.exportOptions.faviconPath != "";
+			this.websiteData.pageFingerprint = this.createPageFingerprint();
+			this.pagesOutdated = this.oldWebsiteData?.pageFingerprint != this.websiteData.pageFingerprint;
 			this.websiteData.exportOptions = {
 				enableGiscusOnEncryptedPages: options.enableGiscusOnEncryptedPages,
 			};
@@ -162,10 +175,13 @@ export class Index {
 				webpage.backlinks.remove(file);
 			}
 		}
+
+		// discard() 只做标记，被移除页面（包括改为加密的页面）的正文词条仍会写进 search-index.json，要 vacuum 才真正清掉
+		if (this.minisearch && this.minisearch.dirtCount > 0) await this.minisearch.vacuum();
 	}
 
 	/**
-	 * Simply deletes metadata.json and search-index.json
+	 * Deletes metadata.json, search-index.json and the cached note renders
 	 */
 	public async clearCache() {
 		const metadataPath = this.website.destination.join(AssetHandler.libraryPath).joinString(Shared.metadataFileName);
@@ -173,6 +189,7 @@ export class Index {
 
 		await metadataPath.delete();
 		await indexPath.delete();
+		await RenderCache.clear();
 	}
 
 	public async createRSSFeed() {
@@ -235,6 +252,9 @@ export class Index {
 			// filter out deleted files and remove duplicated items favoring the new rss
 			oldItems = oldItems.filter((oldItem) => !this.deletedFiles.includes(oldItem.querySelector("guid")?.textContent ?? ""));
 			oldItems = oldItems.filter((oldItem) => !newItems.some((newItem) => newItem.querySelector("guid")?.textContent == oldItem.querySelector("guid")?.textContent));
+
+			// 不导出的页面以前可能以明文导出过，旧条目里带有正文摘要
+			oldItems = oldItems.filter((oldItem) => !this.withheldPages.some(({ webpage }) => webpage.source.path == oldItem.querySelector("guid")?.textContent));
 
 			// remove all items from new rss
 			newItems.forEach((item) => item.remove());
@@ -322,8 +342,22 @@ export class Index {
 		return !new Path(key, this.website.destination.path).exists;
 	}
 
+	/**
+	 * 除笔记内容以外，决定页面 HTML 的一切：插件代码、导出设置、主题相关的 body 类名。
+	 * 会写进公开的 metadata.json，所以用本地密钥做 HMAC，且不包含密码；密码变化由每个页面的 encryptionCacheKey 处理。
+	 */
+	private createPageFingerprint(): string {
+		const ignoredOptions = ["filesToExport", "exportPath", "container", "defaultEncryptionPassword", "masterEncryptionPassword", "encryptionCacheSecret"];
+		const options = Object.fromEntries(Object.entries(this.exportOptions).filter(([name]) => !ignoredOptions.includes(name)));
+		// is-focused、is-maximized 之类只反映导出时的窗口状态
+		const bodyClasses = this.websiteData.bodyClasses.split(" ").filter((name) => !/^(is|mod)-/.test(name)).sort();
+		const payload = JSON.stringify([pageCodeHash, options, Settings.titleProperty, bodyClasses]);
+		return crypto.createHmac("sha256", this.exportOptions.encryptionCacheSecret ?? "").update(payload).digest("hex").substring(0, 32);
+	}
+
 	private webpageCacheMetadataChanged(file: Attachment | Webpage, key: string): boolean {
 		if (!(file instanceof Webpage)) return false;
+		if (this.pagesOutdated) return true;
 
 		const oldWebpage = this.getOldWebpage(key);
 		if (!oldWebpage) return true;
@@ -352,6 +386,23 @@ export class Index {
 		else {
 			this.removeAttachment(file);
 		}
+	}
+
+	/**
+	 * 页面要求加密却无法加密时，整页不导出，并从索引中彻底移除。
+	 * 以前导出过的 HTML 可能是明文，放回 deletedFiles，由"删除旧文件"统一处理
+	 */
+	public async withholdWebpage(webpage: Webpage, reason: string) {
+		ExportLog.warning(`Not exported because the page is locked but could not be encrypted (${reason}): ${webpage.source.path}`);
+		this.withheldPages.push({ webpage, reason });
+
+		await this.removeFile(webpage);
+		this.webpages.remove(webpage);
+		this.allFiles.remove(webpage);
+		this.attachmentsShownInTree.remove(webpage);
+
+		const key = webpage.targetPath.path;
+		if (this.hadFile(key) && !this.deletedFiles.includes(key)) this.deletedFiles.push(key);
 	}
 
 	public async removeFiles(files: (Attachment | Webpage)[]) {

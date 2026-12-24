@@ -4,6 +4,7 @@ import {  TAbstractFile, TFile, TFolder } from "obsidian";
 import {  Settings } from "src/plugin/settings/settings";
 import { Path } from "src/plugin/utils/path";
 import { ExportLog, MarkdownRendererAPI } from "src/plugin/render-api/render-api";
+import { RenderCache } from "src/plugin/render-api/render-cache";
 import { AssetLoader } from "src/plugin/asset-loaders/base-asset";
 import { AssetType, InlinePolicy, Mutability } from "src/plugin/asset-loaders/asset-types.js";
 import { ExportPipelineOptions } from "src/plugin/website/pipeline-options.js";
@@ -177,6 +178,7 @@ export class Website
 			: undefined;
 
 		// create webpages
+		const withheldFiles = new Set<TFile>();
 		for (const file of this.sourceFiles)
 		{
 			try
@@ -201,8 +203,16 @@ export class Website
 					{
 						FeaturedHomepage.applyHomepageTargetPath(webpage, this.exportOptions.featuredHomepageOptions, this);
 					}
-					webpage.showInTree = true;
-					await this.index.addFile(webpage);
+					if (webpage.isLockedWithoutPassword)
+					{
+						withheldFiles.add(file);
+						await this.index.withholdWebpage(webpage, "no password set");
+					}
+					else
+					{
+						webpage.showInTree = true;
+						await this.index.addFile(webpage);
+					}
 				}
 
 				ExportLog.progress(0.1, "Initializing Document", file.path, "var(--color-yellow)");
@@ -214,6 +224,9 @@ export class Website
 				continue;
 			}
 		}
+
+		// 首页卡片直接从源文件列表取标题和正文摘要，不导出的页面也要从这里去掉
+		this.sourceFiles = this.sourceFiles.filter((file) => !withheldFiles.has(file));
 
 		try
 		{
@@ -355,7 +368,9 @@ export class Website
 
 			ExportLog.progress(1, "Building Webpages", webpage.source.path);
 
-			const rendered = await webpage.renderDocument();
+			let rendered = await webpage.renderDocument();
+			// 打开笔记等步骤偶尔会失败，重试一次，不必让整页缺失
+			if (!rendered && !ExportLog.isCancelled()) rendered = await webpage.renderDocument();
 			if (!rendered)
 			{
 				// 页面在加载阶段就登记进了索引。渲染失败时如果不移除，metadata.json 会把它记成"已导出"：
@@ -370,7 +385,7 @@ export class Website
 			await Utils.delay(0);
 			this.index.addFiles(attachments);
 			await Utils.delay(0);
-			const built = await webpage.build();
+			let built = await webpage.build() != undefined;
 			await Utils.delay(0);
 			if (built && this.exportOptions.featuredHomepageOptions.enabled && featuredHomepage == webpage)
 			{
@@ -380,10 +395,15 @@ export class Website
 					this.exportOptions.featuredHomepageOptions,
 					FeaturedHomepage.isExplicitHomepageSource(webpage, this.exportOptions.featuredHomepageOptions)
 				);
-				await webpage.generateOutput();
+				built = await webpage.generateOutput();
 			}
-			if (built) await this.index.addFile(webpage);
-			else await this.index.removeFile(webpage);
+			if (!built)
+			{
+				// 只有加锁页面加密失败才会走到这里，绝不能继续往下写盘
+				await this.index.withholdWebpage(webpage, "encryption failed, see the export log");
+				continue;
+			}
+			await this.index.addFile(webpage);
 			// save the file and then dispose of the webpage
 			if (!this.exportOptions.combineAsSingleFile)
 				await webpage.download();
@@ -396,11 +416,14 @@ export class Website
 			await Utils.delay(0);
 		}
 	
+		await RenderCache.prune();
+
 		if (this.exportOptions.rssOptions.enabled)
 		{
 			try
 			{
-				this.index.createRSSFeed();
+				// 必须等待：否则更新后的 RSS 赶不上写盘，旧文件（可能含已加锁页面的明文摘要）会原样留下
+				await this.index.createRSSFeed();
 			}
 			catch (error)
 			{

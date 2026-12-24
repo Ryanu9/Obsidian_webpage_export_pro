@@ -231,8 +231,9 @@ export class ExportPipelineOptions extends MarkdownRendererOptions {
 
 	/**
 	 * Default password for encrypted pages if not specified in frontmatter.
+	 * Empty on purpose: locked pages without any password are not exported, instead of being "protected" by a publicly known one.
 	 */
-	defaultEncryptionPassword: string = "123456";
+	defaultEncryptionPassword: string = "";
 
 	/**
 	 * Master password that can unlock every encrypted page in addition to each page password.

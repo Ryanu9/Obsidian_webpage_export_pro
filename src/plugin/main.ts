@@ -151,7 +151,8 @@ export default class HTMLExportPlugin extends Plugin {
 				throw new Error("Could not fetch manifest");
 			const manifest = manifestResp.json;
 			const latestVersion = manifest.version ?? currentVersion;
-			const updateAvailable = currentVersion < latestVersion;
+			// numeric: 按数字比较每一段，否则 "1.10.0" 会排在 "1.9.0" 前面
+			const updateAvailable = currentVersion.localeCompare(latestVersion, undefined, { numeric: true }) < 0;
 			const updateNote = manifest.updateNote ?? "";
 
 			HTMLExportPlugin.updateInfo = {

@@ -3,6 +3,8 @@ import process from "process";
 import builtins from "builtin-modules";
 import fs from "fs";
 import path from "path";
+import crypto from "crypto";
+import { frontendBuildOptions, postProcessFrontend } from "./scripts/frontend-build.mjs";
 
 const banner =
 `/*
@@ -40,12 +42,7 @@ const regexReplacementPlugin = {
           
           console.log("Original content length:", contents.length);
           // Apply regex replacements
-          contents = contents
-            // Remove info_ variables
-            .replace(/this\.info_[^=]+=\s*(?:[^;{]|{(?:[^}]*{[^}]*})*[^}]*})*;/gm, "")
-            // Remove require statements
-            .replace(/var .+?__require\(.+?\);/gm, "")
-			.replace(/import_.+i18n.+;/gm, "'';");
+          contents = postProcessFrontend(contents);
           
           console.log("Content length after replacements:", contents.length);
           // Add banner
@@ -67,19 +64,38 @@ const regexReplacementPlugin = {
   }
 };
 
+// 决定页面 HTML 的源码：插件和共用代码，以及内联到每个页面的资源。
+// src/frontend 和 plugin-styles 导出为独立文件，改动后不需要重新生成页面。
+function hashPageCode() {
+  const files = ["deferred.txt.css", "deferred.txt.js", "theme-load.txt.js"].map((name) => "src/assets/" + name);
+  const collect = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) collect(file);
+      else files.push(file);
+    }
+  };
+  collect("src/plugin");
+  collect("src/shared");
+
+  const hash = crypto.createHash("sha256");
+  for (const file of files.sort()) hash.update(file).update(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n"));
+  return hash.digest("hex");
+}
+
+const pageCodeHashPlugin = {
+  name: 'page-code-hash',
+  setup(build) {
+    build.onResolve({ filter: /^page-code-hash$/ }, ({ path }) => ({ path, namespace: 'page-code-hash' }));
+    build.onLoad({ filter: /.*/, namespace: 'page-code-hash' }, () => ({ contents: `export default "${hashPageCode()}";` }));
+  }
+};
+
 // First build
 await esbuild.build({
-  entryPoints: ["src/frontend/main/index.txt.ts"],
-  external: ['moment', "src/plugin/*"],
-  bundle: true,
-  minify: false,
-  treeShaking: true,
-  platform: 'browser',
-  outdir: "src/frontend/dist",
-  tsconfig: "tsconfig.frontend.json",
+  ...frontendBuildOptions,
   watch: !prod,
   plugins: [regexReplacementPlugin],
-  write: false, // Keep this false to allow the plugin to handle file writing
 }).then(() => {
   console.log("Frontend build completed");
 }).catch((error) => {
@@ -119,6 +135,7 @@ await esbuild.build({
     'node:stream',
     ...builtins
   ],
+  plugins: [pageCodeHashPlugin],
   format: 'cjs',
   watch: !prod,
   target: 'es2018',

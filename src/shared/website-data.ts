@@ -217,6 +217,8 @@ export class WebsiteData {
 	createdTime: number = 0;
 	modifiedTime: number = 0;
 	pluginVersion: string = "";
+	/** 插件代码和导出设置的指纹，变化后所有页面都要重新生成 */
+	pageFingerprint?: string;
 	exportRoot: string = "";
 	baseURL: string = "";
 

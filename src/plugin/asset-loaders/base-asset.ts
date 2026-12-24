@@ -7,6 +7,7 @@ import  mime from "mime";
 import { IncludeGenerator } from "src/plugin/features/include.js";
 import { Settings } from "src/plugin/settings/settings";
 import { AssetHandler } from "./asset-handler";
+import { toExportedStyle } from "src/shared/exported-style";
 const { minify: runMinify } = require('html-minifier-terser');
 
 export class AssetLoader extends Attachment 
@@ -51,34 +52,13 @@ export class AssetLoader extends Attachment
         if (mutability != Mutability.Child) AssetHandler.allAssets.push(this);
     }
 
-	private static readonly replacements: {[key: string]: string} = {
-		"\\[href": "[data-href",
-		"\\.search-input-": "#search-",
-		"\\.workspace-leaf-content\\[data-type.+?(markdown|pdf|canvas|kanban|excalidraw).*?\\]": "",
-		"\\.nav-files-container": "#file-explorer",
-		"\\.workspace-leaf-content": ".leaf-content",
-		"\\.leaf>.leaf-content": ".leaf .leaf-content",
-		"\\.markdown-reading-view": "#center-content",
-		"\\.markdown-preview-sizer|\\.markdown-preview-section": ".markdown-preview-sizer",
-		"\\.horizontal-main-container|\\.workspace": "#main-horizontal",
-	}
-
     public async load(): Promise<void>
     {
 		if (this.type == AssetType.Style && typeof this.data == "string")
 		{
 			this.childAssets = [];
 			this.data = await AssetHandler.getStyleChildAssets(this, false);
-			
-			// replacements
-			for (const key in AssetLoader.replacements)
-			{
-				const reg = new RegExp(key, "g");
-				this.data = this.data.replace(reg, AssetLoader.replacements[key]);
-			}
-
-			// inject font-display:swap into @font-face rules that don't have it (CWV: prevent FOIT)
-			this.data = this.data.replace(/@font-face\s*\{(?![^}]*font-display)([^}]*)\}/g, '@font-face{$1font-display:swap;}');
+			this.data = toExportedStyle(this.data);
 		}
 
         if (this.minify)

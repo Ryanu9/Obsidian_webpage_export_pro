@@ -13,6 +13,12 @@ declare module "*.txt" {
     export default value
 }
 
+// 由 esbuild.config.mjs 在构建时生成：决定页面 HTML 的源码的哈希
+declare module "page-code-hash" {
+    const value: string
+    export default value
+}
+
 // binary
 declare module "*.wasm" {
     const value: Uint8Array

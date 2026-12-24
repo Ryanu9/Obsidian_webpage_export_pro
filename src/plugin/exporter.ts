@@ -84,6 +84,8 @@ export class HTMLExporter
 
 				await Path.removeEmptyDirectories(destination.path);
 			}
+
+			this.notifyWithheldPages(website, destination);
 			
 			if (saveFiles) 
 			{
@@ -113,6 +115,28 @@ export class HTMLExporter
 		MarkdownRendererAPI.endBatch();
 
 		return website;
+	}
+
+	/**
+	 * Tell the user which locked pages were left out. Log warnings can be hidden by the log level, so this always uses a notice.
+	 */
+	private static notifyWithheldPages(website: Website, destination: Path)
+	{
+		const withheld = website.index.withheldPages;
+		if (withheld.length == 0) return;
+
+		let message = "🔒 Locked pages that were NOT exported because they could not be encrypted:\n\n"
+			+ withheld.map(({ webpage, reason }) => `${webpage.source.path} (${reason})`).join("\n")
+			+ "\n\nSet a \"password\" property in the note, or a default password in the export settings.";
+
+		// "delete old files" may be off, in which case an earlier, possibly unencrypted, copy is still there
+		const oldCopies = withheld
+			.map(({ webpage }) => new Path(webpage.targetPath.path, destination.path))
+			.filter((path) => path.exists);
+		if (oldCopies.length > 0)
+			message += "\n\n⚠️ Older copies still exist in the export folder and may be unencrypted:\n\n" + oldCopies.map((path) => path.absoluted().path).join("\n");
+
+		new Notice(message, 0);
 	}
 
 	public static async exportFolder(folder: TFolder, rootExportPath: Path, saveFiles: boolean, clearDirectory: boolean) : Promise<Website | undefined>
