@@ -954,8 +954,12 @@ body.is-small-screen #center-content>.obsidian-document>.markdown-preview-sizer 
 
 
 .obsidian-document img[width][height] {
-    height: auto;
     max-width: 100%;
+}
+
+/* 只用来抵消 height 属性。用 :where 把优先级降到最低，不覆盖主题和片段给图片设的高度（如裁成正方形的封面） */
+:where(.obsidian-document img[width][height]) {
+    height: auto;
 }
 
 /*#endregion */

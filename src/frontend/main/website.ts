@@ -16,6 +16,7 @@ import { Theme } from "./theme";
 import { LinkHandler } from "./links";
 import { Shared } from "src/shared/shared";
 import { applyLayout } from "src/shared/layout";
+import { getDisplayedTags, moveAliasesAfterCreatedUpdatedBar } from "src/shared/page-meta";
 import { FilePreviewPopover } from "./link-preview";
 import { DynamicInsertedFeature } from "src/shared/dynamic-inserted-feature";
 import { CounterFeature } from "./counter-feature";
@@ -269,22 +270,10 @@ export class ObsidianWebsite {
 
 				// ------------------ TAGS -----------------
 				if (insertTags) {
-					const tags: string[] = [];
-
-					if (ObsidianSite.metadata.featureOptions.tags.showInlineTags &&
-						doc.info.inlineTags
-					) {
-						tags.push(...doc.info.inlineTags);
-					}
-					if (ObsidianSite.metadata.featureOptions.tags
-						.showFrontmatterTags &&
-						doc.info.frontmatterTags
-					) {
-						tags.push(...doc.info.frontmatterTags);
-					}
+					const tags = getDisplayedTags(ObsidianSite.metadata.featureOptions.tags, doc.info.inlineTags, doc.info.frontmatterTags);
 
 					if (!this.tags) {
-						this.tags = new Tags(tags);
+						this.tags = new Tags(tags, document.getElementById("tags") ?? undefined);
 					} else {
 						this.tags?.modifyDependencies((d) => {
 							d.tags = tags;
@@ -305,7 +294,7 @@ export class ObsidianWebsite {
 					const aliases = doc.info.aliases;
 
 					if (!this.aliases) {
-						this.aliases = new Aliases(aliases ?? []);
+						this.aliases = new Aliases(aliases ?? [], document.getElementById("aliases") ?? undefined);
 					} else {
 						this.aliases?.modifyDependencies((d) => {
 							d.aliases = aliases ?? [];
@@ -317,11 +306,7 @@ export class ObsidianWebsite {
 					} else {
 						this.aliases?.show();
 						// Move aliases after created-updated-bar (between date and 文档属性)
-						const aliasEl = document.getElementById("aliases");
-						const dateBar = document.querySelector(".header .created-updated-bar");
-						if (aliasEl && dateBar && dateBar.parentElement) {
-							dateBar.parentElement.insertBefore(aliasEl, dateBar.nextSibling);
-						}
+						moveAliasesAfterCreatedUpdatedBar(document, document.getElementById("aliases"));
 					}
 				} else {
 					this.aliases?.hide();

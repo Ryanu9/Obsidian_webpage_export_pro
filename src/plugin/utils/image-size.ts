@@ -1,3 +1,6 @@
+/** 渲染笔记时记在外链图片上的实际尺寸（"宽x高"），写入 width、height 后移除 */
+export const NATURAL_SIZE_ATTRIBUTE = "data-natural-size";
+
 /**
  * 从图片文件头读取像素尺寸（PNG / JPEG / GIF / WebP / BMP），不需要解码整张图片。
  * 无法识别的格式（如 SVG）返回 undefined。

@@ -1,26 +1,22 @@
 import { DynamicInsertedFeature } from "src/shared/dynamic-inserted-feature";
 import { AliasesOptions } from "src/shared/features/aliases";
+import { fillAliases } from "src/shared/page-meta";
 
 interface AliasesData {
 	aliases: string[];
 }
 
 export class Aliases extends DynamicInsertedFeature<AliasesOptions, AliasesData> {
-	constructor(aliases: string[]) {
+	constructor(aliases: string[], existingElement?: HTMLElement) {
 		super(ObsidianSite.metadata.featureOptions.alias, {
 			aliases,
-		});
+		}, existingElement);
 	}
 
 	protected generateContent(container: HTMLDivElement) {
 		const deps = this.getDependencies();
 
-		for (const aliasName of deps.aliases) {
-			const aliasEl = document.createElement("span");
-			aliasEl.classList.add("alias");
-			aliasEl.innerText = aliasName;
-			container.appendChild(aliasEl);
-		}
+		fillAliases(container, deps.aliases);
 
 		return container;
 	}

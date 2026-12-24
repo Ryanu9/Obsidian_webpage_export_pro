@@ -1,5 +1,8 @@
+import type { InsertedFeatureOptionsWithTitle } from "./features/feature-options-base";
+import type { TagsOptions } from "./features/tags";
+
 /**
- * 文档属性栏与创建/更新时间栏。
+ * 文档属性栏、创建/更新时间栏、标签和别名。
  * 导出时直接生成到页面 HTML 里：首屏就有，前端初始化时不会再把正文往下推。
  * 前端只负责交互（事件委托）和按访客时区刷新时间文字；旧版本导出的页面仍由前端生成。
  * 这里的函数不绑定事件、只用传入的 document 创建元素，导出端（惰性文档）和浏览器端都能用。
@@ -293,6 +296,64 @@ export function refreshCreatedUpdatedTimes(bar: HTMLElement): void {
 		const type = el.getAttribute('data-time-type') === 'created' ? 'created' : 'updated';
 		if (time > 0) el.textContent = formatTime(time, type);
 	});
+}
+
+//#endregion
+
+//#region 标签与别名
+
+/** 页面标题栏要显示的标签 */
+export function getDisplayedTags(options: TagsOptions, inlineTags: string[] | undefined, frontmatterTags: string[] | undefined): string[] {
+	return [
+		...(options.showInlineTags ? inlineTags ?? [] : []),
+		...(options.showFrontmatterTags ? frontmatterTags ?? [] : []),
+	];
+}
+
+export function fillTags(container: HTMLElement, tags: string[]): void {
+	const doc = container.ownerDocument;
+	const iconEl = doc.createElement("span");
+	iconEl.className = "tags-icon";
+	iconEl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg>`;
+	container.appendChild(iconEl);
+
+	for (const tagName of tags) {
+		const tagEl = doc.createElement("a");
+		tagEl.className = "tag";
+		tagEl.setAttribute("href", `?query=tags:${tagName.replace("#", "")}`);
+		tagEl.textContent = tagName;
+		container.appendChild(tagEl);
+	}
+}
+
+export function fillAliases(container: HTMLElement, aliases: string[]): void {
+	for (const aliasName of aliases) {
+		const aliasEl = container.ownerDocument.createElement("span");
+		aliasEl.className = "alias";
+		aliasEl.textContent = aliasName;
+		container.appendChild(aliasEl);
+	}
+}
+
+/** 结构与前端的 InsertedFeature 一致，前端初始化时直接接管这个元素 */
+export function createInsertedFeature(doc: Document, options: InsertedFeatureOptionsWithTitle, fillContent: (container: HTMLElement) => void): HTMLElement {
+	const createDiv = (className: string, parent?: HTMLElement) => {
+		const div = doc.createElement("div");
+		div.className = className;
+		parent?.appendChild(div);
+		return div;
+	};
+	const feature = createDiv("feature");
+	feature.id = options.featureId;
+	createDiv("feature-title", createDiv("feature-header", feature)).textContent = options.displayTitle ?? "";
+	fillContent(createDiv(`${options.featureId}-content`, feature));
+	return feature;
+}
+
+/** 别名放在创建/更新时间栏后面，没有时间栏时留在原处 */
+export function moveAliasesAfterCreatedUpdatedBar(container: ParentNode, aliasesEl: Element | null): void {
+	const bar = container.querySelector(".header .created-updated-bar");
+	if (aliasesEl && bar) bar.after(aliasesEl);
 }
 
 //#endregion

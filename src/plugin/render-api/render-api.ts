@@ -11,6 +11,7 @@ import { Utils } from "../utils/utils";
 import { AssetLoader } from "../asset-loaders/base-asset";
 import { AssetType } from "../asset-loaders/asset-types";
 import { IconHandler } from "../utils/icon-handler";
+import { NATURAL_SIZE_ATTRIBUTE } from "../utils/image-size";
 import { AssetHandler } from "../asset-loaders/asset-handler";
 import { i18n } from "../translations/language";
 
@@ -660,6 +661,12 @@ export namespace _MarkdownRendererInternal {
 		// refold callouts
 		for (const callout of foldedCallouts) {
 			callout.style.display = "none";
+		}
+
+		// 外链图片不会下载到网站里，尺寸只有加载后才知道。趁 Obsidian 已经加载了它们，记下来供导出时写进页面。
+		// 没有固有宽高的 SVG 会得到浏览器的默认值，不能当真
+		for (const image of Array.from(sizerEl.querySelectorAll<HTMLImageElement>("img[src^='http']"))) {
+			if (image.naturalWidth > 0 && !/\.svg(\W|$)/i.test(image.src)) image.setAttribute(NATURAL_SIZE_ATTRIBUTE, `${image.naturalWidth}x${image.naturalHeight}`);
 		}
 
 		const note: RenderedNote = { previewClass, sizerHtml: sizerEl.innerHTML };

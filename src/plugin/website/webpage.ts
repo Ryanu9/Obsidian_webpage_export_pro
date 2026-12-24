@@ -15,8 +15,8 @@ import { encryptContent } from "src/plugin/utils/encryption-utils";
 import { LockScreen } from "src/plugin/features/lock-screen";
 import { FeaturedHomepage } from "src/plugin/features/featured-homepage";
 import { CODE_BLOCK_STYLE_ID, codeBlockStyles } from "src/shared/code-block-styles";
-import { getImageSize } from "src/plugin/utils/image-size";
-import { createCreatedUpdatedBar, createYamlProperties, insertCreatedUpdatedBar, insertYamlProperties, yamlPropertiesStyles, YAML_PROPERTIES_STYLE_ID } from "src/shared/page-meta";
+import { getImageSize, NATURAL_SIZE_ATTRIBUTE } from "src/plugin/utils/image-size";
+import { createCreatedUpdatedBar, createInsertedFeature, createYamlProperties, fillAliases, fillTags, getDisplayedTags, insertCreatedUpdatedBar, insertYamlProperties, moveAliasesAfterCreatedUpdatedBar, yamlPropertiesStyles, YAML_PROPERTIES_STYLE_ID } from "src/shared/page-meta";
 import * as crypto from "crypto";
 
 export class WebpageOutputData {
@@ -287,7 +287,7 @@ export class Webpage extends Attachment {
 			return "";
 		}
 
-		const skipSelector = ".featured-homepage, .math, svg, img, .frontmatter, .metadata-container, .yaml-properties-container, .created-updated-bar, .heading-after, style, script, .heading-collapse-indicator, .heading-anchor-copy-button, .list-bullet, .copy-code-button, .code-lang-label";
+		const skipSelector = ".featured-homepage, .math, svg, img, .frontmatter, .metadata-container, .yaml-properties-container, .created-updated-bar, #tags, #aliases, .heading-after, style, script, .heading-collapse-indicator, .heading-anchor-copy-button, .list-bullet, .copy-code-button, .code-lang-label";
 		const blockTags = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TR', 'BLOCKQUOTE', 'PRE', 'HR', 'BR', 'UL', 'OL', 'TABLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER']);
 
 		function extractText(element: Element): string {
@@ -449,7 +449,7 @@ export class Webpage extends Attachment {
 			if (!this.viewElement) return "";
 			const content = this.viewElement.cloneNode(true) as HTMLElement;
 			content.querySelectorAll(`h1, h2, h3, h4, h5, h6, .mermaid, table, mjx-container, style, script, 
-.breadcrumb-container, .mod-header, .mod-footer, .metadata-container, .frontmatter, .yaml-properties-container, .created-updated-bar, img[src^="data:"]`).forEach((heading) => heading.remove());
+.breadcrumb-container, .mod-header, .mod-footer, .metadata-container, .frontmatter, .yaml-properties-container, .created-updated-bar, #tags, #aliases, img[src^="data:"]`).forEach((heading) => heading.remove());
 
 			description = content.innerText || content.textContent || "";
 			content.remove();
@@ -566,7 +566,7 @@ export class Webpage extends Attachment {
 	}
 	/** 面包屑的首页链接本来就是导出后的地址，不是笔记链接：不参与链接修正，也不计入页面之间的链接（关系图等） */
 	private get hrefLinkElements(): HTMLAnchorElement[] {
-		const hrefEls = (Array.from(this.pageDocument.querySelectorAll(".obsidian-document [href]:not(head *, .breadcrumb-container *)")) as HTMLAnchorElement[]);
+		const hrefEls = (Array.from(this.pageDocument.querySelectorAll(".obsidian-document [href]:not(head *, .breadcrumb-container *, #tags *)")) as HTMLAnchorElement[]);
 		return hrefEls;
 	}
 	private get linksToOtherFiles(): string[] {
@@ -797,10 +797,13 @@ export class Webpage extends Attachment {
 	/**
 	 * CWV CLS: 写上图片的真实宽高，浏览器在图片加载前就能按比例预留空间，懒加载时下方内容不会被推开；
 	 * 前端的长图折叠也能据此在初始化时直接判断，不必等图片加载。
-	 * pageDocument 是惰性文档，图片不会真正加载（naturalWidth 恒为 0），所以从附件数据的文件头读取尺寸。
+	 * pageDocument 是惰性文档，图片不会真正加载（naturalWidth 恒为 0），所以从附件数据的文件头读取尺寸；
+	 * 外链图片用渲染笔记时记下的尺寸。
 	 * 用户在 Obsidian 里指定了宽度（![[img|300]]）时，只按比例补上高度。
 	 */
 	private setIntrinsicImageSize(img: HTMLImageElement, originalSrc: string | null) {
+		const recordedSize = img.getAttribute(NATURAL_SIZE_ATTRIBUTE)?.split("x").map(Number);
+		img.removeAttribute(NATURAL_SIZE_ATTRIBUTE);
 		const hasWidth = img.hasAttribute("width");
 		const hasHeight = img.hasAttribute("height");
 		if ((hasWidth && hasHeight) || !originalSrc) return;
@@ -815,9 +818,8 @@ export class Webpage extends Attachment {
 			const attachmentData = this.attachments.find((attachment) => attachment.sourcePath == sourcePath)?.data;
 			if (attachmentData instanceof Buffer) data = attachmentData;
 		}
-		if (!data) return;
 
-		const size = getImageSize(data);
+		const size = data ? getImageSize(data) : recordedSize ? { width: recordedSize[0], height: recordedSize[1] } : undefined;
 		if (!size) return;
 
 		if (!hasWidth && !hasHeight) {
@@ -923,8 +925,8 @@ export class Webpage extends Attachment {
 	}
 
 	/**
-	 * 属性栏和创建/更新时间栏直接写进页面：首屏就在，前端初始化时不会再把正文往下推。
-	 * 插入位置和顺序与前端 postLoadInit 中一致（先属性栏、后时间栏），最终都在标题与 data-bar 之间。
+	 * 属性栏、创建/更新时间栏、标签和别名直接写进页面：首屏就在，前端初始化时不会再把正文往下推。
+	 * 插入位置和顺序与前端一致（先属性栏、后时间栏、再标签和别名），最终都在标题与 data-bar 之间。
 	 */
 	private insertPageMeta() {
 		const documentEl = this.viewElement;
@@ -937,6 +939,23 @@ export class Webpage extends Attachment {
 		if (headerEl && this.exportOptions.documentOptions.showCreatedUpdatedTime) {
 			const bar = createCreatedUpdatedBar(this.pageDocument, this.source.stat.ctime, this.source.stat.mtime);
 			if (bar) insertCreatedUpdatedBar(headerEl, bar);
+		}
+
+		// 前端只在笔记页面显示标签和别名，数据来自 metadata.json；加密页的正文标签不会写进去，这里也要一致
+		if (this.source.extension != "md") return;
+		const { tagOptions, aliasOptions } = this.exportOptions;
+		const tags = getDisplayedTags(tagOptions, this.isEncryptedPage ? [] : this.inlineTags, this.frontmatterTags);
+		if (tagOptions.enabled) {
+			const tagsEl = createInsertedFeature(this.pageDocument, tagOptions, (el) => fillTags(el, tags));
+			// 没有标签时前端也会放一个隐藏的标签栏，data-bar 因此有分隔线，高度要一致
+			if (tags.length == 0) tagsEl.style.display = "none";
+			tagOptions.insertFeature(this.pageDocument.documentElement, tagsEl);
+		}
+
+		const aliases = this.aliases;
+		if (aliasOptions.enabled && aliases.length > 0) {
+			const aliasesEl = createInsertedFeature(this.pageDocument, aliasOptions, (el) => fillAliases(el, aliases));
+			if (aliasOptions.insertFeature(this.pageDocument.documentElement, aliasesEl)) moveAliasesAfterCreatedUpdatedBar(this.pageDocument, aliasesEl);
 		}
 	}
 

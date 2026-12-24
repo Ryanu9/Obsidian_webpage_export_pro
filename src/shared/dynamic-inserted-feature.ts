@@ -73,8 +73,11 @@ export abstract class DynamicInsertedFeature<
 
 		// Check if feature element is disconnected from DOM
 		if (!featureEl.isConnected) {
+			// 站内跳转或解锁后，新页面里可能带有导出时生成的同一个元素：换掉它，否则会重复
+			const prerendered = document.getElementById(this.options.featureId);
+			if (prerendered) prerendered.replaceWith(featureEl);
 			// Reinsert the feature element
-			this.options.insertFeature(document.body, featureEl);
+			else this.options.insertFeature(document.body, featureEl);
 		}
 
 

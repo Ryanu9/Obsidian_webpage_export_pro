@@ -168,6 +168,8 @@ export class WebpageDocument {
 
 			if (parsedDocumentEl) {
 				const adoptedDocumentEl = document.adoptNode(parsedDocumentEl);
+				// 标签和别名由前端接管，全页只能有一份；预览里不显示
+				if (isPreview) adoptedDocumentEl.querySelectorAll("#tags, #aliases").forEach((el) => el.remove());
 				const currentDocumentEl = containerEl.querySelector(
 					".obsidian-document, .password-lock"
 				) as HTMLElement | null;
