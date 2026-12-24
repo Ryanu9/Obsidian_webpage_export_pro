@@ -44,6 +44,11 @@ export class WebpageOutputData {
 	public linksToOtherFiles: string[] = [];
 }
 
+/** 属性栏里的值不一定是字符串（例如 author 可以是列表），所以先转成文字 */
+function escapeHtml(value: unknown): string {
+	return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
 export class Webpage extends Attachment {
 	public get source(): TFile {
 		return super.source as TFile;
@@ -444,7 +449,7 @@ export class Webpage extends Attachment {
 			if (!this.viewElement) return "";
 			const content = this.viewElement.cloneNode(true) as HTMLElement;
 			content.querySelectorAll(`h1, h2, h3, h4, h5, h6, .mermaid, table, mjx-container, style, script, 
-.mod-header, .mod-footer, .metadata-container, .frontmatter, .yaml-properties-container, .created-updated-bar, img[src^="data:"]`).forEach((heading) => heading.remove());
+.breadcrumb-container, .mod-header, .mod-footer, .metadata-container, .frontmatter, .yaml-properties-container, .created-updated-bar, img[src^="data:"]`).forEach((heading) => heading.remove());
 
 			description = content.innerText || content.textContent || "";
 			content.remove();
@@ -529,6 +534,14 @@ export class Webpage extends Attachment {
 		return mediaPathStr;
 	}
 
+	/** 分享到社交平台时的配图。平台只认完整网址，设置了站点网址时补全 */
+	private get shareImageURL(): string {
+		const image = this.coverImageURL ?? "";
+		if (!image || image.startsWith("data:")) return "";
+		if (/^https?:/.test(image)) return image;
+		return Path.joinStrings(this.exportOptions.rssOptions.siteUrl ?? "", image).path;
+	}
+
 	private get frontmatter(): FrontMatterCache {
 		const frontmatter = app.metadataCache.getFileCache(this.source)?.frontmatter ?? {};
 		return frontmatter;
@@ -593,7 +606,7 @@ export class Webpage extends Attachment {
 		this.insertPageMeta();
 
 		// add math styles to the document. They are here and not in <head> because they are unique to each document
-		if (this.exportOptions.addMathjaxStyles && this.type != DocumentType.Attachment) {
+		if (this.exportOptions.addMathjaxStyles && this.viewElement?.querySelector("mjx-container")) {
 			const mathStyleEl = document.createElement("style");
 			mathStyleEl.id = "MJX-CHTML-styles";
 			await AssetHandler.mathjaxStyles.load();
@@ -858,22 +871,25 @@ export class Webpage extends Attachment {
 	private async addHead() {
 		let rootPath = this.pathToRoot.slugified(this.exportOptions.slugifyPaths).path;
 		if (rootPath == "") rootPath = ".";
-		const description = this.description || (this.exportOptions.siteName + " - " + this.title);
+
+		// 加密页的摘要和配图来自正文，而 <head> 不在加密范围内，不能写进来
+		const summary = this.isEncryptedPage ? "" : this.descriptionOrShortenedContent;
+		const image = this.isEncryptedPage ? "" : this.shareImageURL;
+		const title = escapeHtml(this.title);
+		const description = escapeHtml(summary || (this.exportOptions.siteName + " - " + this.title));
 		let head =
 			`
-<title>${this.title}</title>
+<title>${title}</title>
 <base href="${rootPath}">
 <meta name="pathname" content="${this.targetPath}">
 <meta name="description" content="${description}">
-<meta property="og:title" content="${this.title}">
+<meta property="og:title" content="${title}">
 <meta property="og:description" content="${description}">
 <meta property="og:type" content="website">
 <meta property="og:url" content="${this.fullURL}">
-<meta property="og:image" content="${this.coverImageURL}">
 `;
-		if (this.author && this.author != "") {
-			head += `<meta name="author" content="${this.author}">`;
-		}
+		if (image) head += `<meta property="og:image" content="${escapeHtml(image)}">`;
+		if (this.author) head += `<meta name="author" content="${escapeHtml(this.author)}">`;
 
 		this.pageDocument.head.innerHTML = head + this.pageDocument.head.innerHTML;
 

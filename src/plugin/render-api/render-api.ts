@@ -162,6 +162,15 @@ export namespace _MarkdownRendererInternal {
 		});
 	}
 
+	/** 等到元素的内容不再变化：有些插件在渲染完成的回调之后，才异步修改自己的内容 */
+	async function waitUntilSettled(el: HTMLElement) {
+		let lastChange = performance.now();
+		const observer = new MutationObserver(() => lastChange = performance.now());
+		observer.observe(el, { childList: true, subtree: true, attributes: true, characterData: true });
+		await waitUntil(() => performance.now() - lastChange >= 16 || checkCancelled(), 500, 4);
+		observer.disconnect();
+	}
+
 	function failRender(file: TFile | undefined, message: any): undefined {
 		if (checkCancelled()) return undefined;
 
@@ -477,9 +486,6 @@ export namespace _MarkdownRendererInternal {
 		const previewEl: HTMLElement = renderer.previewEl;
 		const sizerEl: HTMLElement =
 			previewEl.querySelector(".markdown-preview-sizer") ?? previewEl;
-		previewEl.style.minHeight = sizerEl.style.minHeight;
-
-		await Utils.delay(16);
 
 		let rendered = false;
 		// 必须先触发重新渲染再登记回调：没有渲染任务在排队时，onRendered 会立刻执行回调，等于没有等待
@@ -487,18 +493,12 @@ export namespace _MarkdownRendererInternal {
 		preview.rerender(true);
 		renderer.onRendered(() => rendered = true);
 
-		await Utils.delay(5);
-
-		previewEl.style.minHeight = sizerEl.style.minHeight;
-
-		await Utils.delay(5);
-
 		// wait for rendering to finish using callback
 		// Obsidian 要等笔记里的图片和插件的异步代码块全部加载完才会回调，读盘慢或电脑正忙时几秒都很正常
 		let renderSuccess = await waitUntil(
 			() => rendered || checkCancelled(),
 			renderTimeout,
-			16
+			4
 		);
 		if (checkCancelled()) return undefined;
 		if (!renderSuccess) {
@@ -524,13 +524,11 @@ export namespace _MarkdownRendererInternal {
 			foldedCallouts.push(...folded);
 		}
 
-		await Utils.delay(5);
-
 		// wait until the sizer contains all the sections
 		ExportLog.log("Waiting for all sections to be counted...");
 		var sectionsSuccess = await waitUntil(
 			() => {
-				if (sizerEl.children.length >= sections.length || checkCancelled()) return true;
+				if (renderer.sections.every((section: { el: HTMLElement }) => section.el.parentNode == sizerEl) || checkCancelled()) return true;
 				// Obsidian 只放入视口附近的段落。高度在渲染过程中会变，要把预览区重新撑到和内容一样高
 				previewEl.style.minHeight = sizerEl.style.minHeight;
 				renderer.updateVirtualDisplay();
@@ -556,7 +554,7 @@ export namespace _MarkdownRendererInternal {
 			return renderMarkdownViewFallback(preview, options);
 		}
 
-		await Utils.delay(50);
+		await waitUntilSettled(sizerEl);
 
 		// compile dataview
 		if (DataviewRenderer.isDataviewEnabled())
