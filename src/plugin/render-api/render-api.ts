@@ -952,7 +952,8 @@ export namespace _MarkdownRendererInternal {
 				homeDiv.setAttribute("tabindex", "0");
 			}
 			const homeLink = document.createElement("a");
-			homeLink.href = breadcrumbHomePath || "../".repeat(pathSegments.length - 1) || "./";
+			// 页面里有指向网站根目录的 <base>，相对地址都从根目录算起
+			homeLink.href = breadcrumbHomePath || "./";
 			homeLink.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>';
 			homeDiv.appendChild(homeLink);
 

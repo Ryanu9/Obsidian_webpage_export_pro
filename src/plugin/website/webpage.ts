@@ -564,8 +564,9 @@ export class Webpage extends Attachment {
 		const srcEls = (Array.from(this.pageDocument.querySelectorAll(".obsidian-document [src]:not(head *)")) as HTMLImageElement[]);
 		return srcEls;
 	}
+	/** 面包屑的首页链接本来就是导出后的地址，不是笔记链接：不参与链接修正，也不计入页面之间的链接（关系图等） */
 	private get hrefLinkElements(): HTMLAnchorElement[] {
-		const hrefEls = (Array.from(this.pageDocument.querySelectorAll(".obsidian-document [href]:not(head *)")) as HTMLAnchorElement[]);
+		const hrefEls = (Array.from(this.pageDocument.querySelectorAll(".obsidian-document [href]:not(head *, .breadcrumb-container *)")) as HTMLAnchorElement[]);
 		return hrefEls;
 	}
 	private get linksToOtherFiles(): string[] {
