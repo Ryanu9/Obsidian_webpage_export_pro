@@ -415,6 +415,11 @@ export class Website
 
 			await Utils.delay(0);
 		}
+
+		// 公式样式要等 MathJax 渲染过公式才存在，它引用的字体不在前面的下载清单里，这里补上。
+		// 否则 Obsidian 启动后的第一次导出会缺少公式字体
+		const collected = new Set(downloads.map((asset) => asset.targetPath.path));
+		this.index.addFiles(AssetHandler.getDownloads(this.destination, this.exportOptions).filter((asset) => !collected.has(asset.targetPath.path)));
 	
 		await RenderCache.prune();
 
