@@ -10,7 +10,7 @@ export class OtherPluginStyles extends AssetLoader
 
     constructor()
     {
-        super("other-plugins.css", "", null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Dynamic, LoadMethod.Async, 9);
+        super("other-plugins.css", "", null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Dynamic, LoadMethod.Default, 9);
     }
 
 	public static async getStyleForPlugin(pluginName: string): Promise<string>

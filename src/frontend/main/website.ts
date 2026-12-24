@@ -1,7 +1,7 @@
 import { Search } from "./search";
 import { Sidebar } from "./sidebars";
 import { Tree } from "./trees";
-import { Bounds, getLengthInPixels, waitUntil } from "./utils";
+import { Bounds, waitUntil } from "./utils";
 import { WebpageDocument as ObsidianDocument } from "./document";
 import {
 	DocumentType,
@@ -15,6 +15,7 @@ import { Notice } from "./notifications";
 import { Theme } from "./theme";
 import { LinkHandler } from "./links";
 import { Shared } from "src/shared/shared";
+import { applyLayout } from "src/shared/layout";
 import { FilePreviewPopover } from "./link-preview";
 import { DynamicInsertedFeature } from "src/shared/dynamic-inserted-feature";
 import { CounterFeature } from "./counter-feature";
@@ -119,7 +120,7 @@ export class ObsidianWebsite {
 	}
 
 	/**
-	 * 页面模板里的 CSS 以 rel="preload" + onload 切换为 stylesheet 的方式异步加载。
+	 * 旧版本导出的页面以 rel="preload" + onload 切换为 stylesheet 的方式异步加载 CSS。
 	 * 初始化时要测量布局（代码块折叠、长图折叠、侧边栏等），所以必须等这些样式表都生效。
 	 */
 	private async whenDomAndStylesReady(): Promise<void> {
@@ -1365,116 +1366,10 @@ export class ObsidianWebsite {
 
 		const localThis = this;
 
-		const bodyStyle = getComputedStyle(document.body);
-		const cssLength = (value: string | undefined, fallback: string, context: Element): number => {
-			const cssValue = value?.trim() || fallback;
-			const pixels = getLengthInPixels(cssValue, context);
-			return Number.isFinite(pixels) && pixels > 0
-				? pixels
-				: getLengthInPixels(fallback, context);
-		};
-
-		// These widths can depend on viewport-sized CSS such as
-		// `min(60em, calc(100vw - 2em))`, so they must be recomputed while resizing.
-		const docWidth = cssLength(
-			bodyStyle.getPropertyValue("--line-width") ||
-				bodyStyle.getPropertyValue("--file-line-width") ||
-				this.metadata.featureOptions.document?.documentWidth,
-			"45em",
-			this.centerContentEl
-		);
-		const leftWidth = this.leftSidebar
-			? cssLength(
-				getComputedStyle(this.leftSidebar.containerEl).getPropertyValue("--sidebar-width") ||
-					this.metadata.featureOptions.sidebar?.leftDefaultWidth,
-				"20em",
-				this.leftSidebar.containerEl
-			)
-			: 0;
-		const rightWidth = this.rightSidebar
-			? cssLength(
-				getComputedStyle(this.rightSidebar.containerEl).getPropertyValue("--sidebar-width") ||
-					this.metadata.featureOptions.sidebar?.rightDefaultWidth,
-				"20em",
-				this.rightSidebar.containerEl
-			)
-			: 0;
-		// 三栏与视口边缘的外边距（deferred.css 中的 --layout-gutter），断点计算要把左右两侧都算进去，
-		// 否则加了外边距后，在临界宽度附近正文会被挤到可读宽度以下
-		const layoutGutter = cssLength(bodyStyle.getPropertyValue("--layout-gutter"), "24px", this.centerContentEl);
-		const smallScreenLeftColumnGap = Math.min(
-			Math.max(window.innerWidth * 0.008, 4),
-			10
-		);
-		const smallScreenRightColumnGap = smallScreenLeftColumnGap * (4 / 9);
-		const minReadableDocWidth = Math.min(
-			docWidth,
-			getLengthInPixels("40em", this.centerContentEl)
-		);
-		// Keep both desktop sidebars visible until the markdown reading column itself
-		// has shrunk to about 40em. The center leaf only needs to reserve the document's
-		// horizontal padding here; its wider max-width gutter can be sacrificed first.
-		const centerContentCollapseWidth =
-			minReadableDocWidth + getLengthInPixels("3em", this.centerContentEl);
-		const largeScreenMinWidth = Math.max(
-			centerContentCollapseWidth + leftWidth + rightWidth + layoutGutter * 2,
-			1025
-		);
-		const smallScreenMinWidth = Math.max(
-			centerContentCollapseWidth +
-				rightWidth +
-				smallScreenLeftColumnGap +
-				smallScreenRightColumnGap +
-				layoutGutter * 2,
-			769
-		);
-		const tabletMinWidth = 481;
-		const collapseLeftSidebarMinWidth = largeScreenMinWidth;
-		const collapseRightSidebarMinWidth = smallScreenMinWidth;
-		const currentWidth = window.innerWidth;
-
-		if (currentWidth > largeScreenMinWidth) {
-			this.deviceSize = "large-screen";
-			document.body.classList.toggle("floating-sidebars", false);
-			document.body.classList.toggle("is-large-screen", true);
-			document.body.classList.toggle("is-small-screen", false);
-			document.body.classList.toggle("is-tablet", false);
-			document.body.classList.toggle("is-phone", false);
-
-			if (this.leftSidebar) this.leftSidebar.collapsed = false;
-			if (this.rightSidebar) this.rightSidebar.collapsed = false;
-		} else if (currentWidth > smallScreenMinWidth) {
-			const shouldCollapseLeftSidebar = currentWidth < collapseLeftSidebarMinWidth;
-			const shouldCollapseRightSidebar = currentWidth < collapseRightSidebarMinWidth;
-			this.deviceSize = "small screen";
-			document.body.classList.toggle("floating-sidebars", shouldCollapseRightSidebar);
-			document.body.classList.toggle("is-large-screen", false);
-			document.body.classList.toggle("is-small-screen", true);
-			document.body.classList.toggle("is-tablet", false);
-			document.body.classList.toggle("is-phone", false);
-
-			if (this.leftSidebar) this.leftSidebar.collapsed = shouldCollapseLeftSidebar;
-			if (this.rightSidebar) this.rightSidebar.collapsed = shouldCollapseRightSidebar;
-		} else if (currentWidth > tabletMinWidth) {
-			this.deviceSize = "tablet";
-			document.body.classList.toggle("floating-sidebars", true);
-			document.body.classList.toggle("is-large-screen", false);
-			document.body.classList.toggle("is-small-screen", false);
-			document.body.classList.toggle("is-tablet", true);
-			document.body.classList.toggle("is-phone", false);
-
-			if (this.leftSidebar) this.leftSidebar.collapsed = true;
-			if (this.rightSidebar) this.rightSidebar.collapsed = true;
-		} else {
-			this.deviceSize = "phone";
-			document.body.classList.toggle("floating-sidebars", true);
-			document.body.classList.toggle("is-large-screen", false);
-			document.body.classList.toggle("is-small-screen", false);
-			document.body.classList.toggle("is-tablet", false);
-			document.body.classList.toggle("is-phone", true);
-			if (this.leftSidebar) this.leftSidebar.collapsed = true;
-			if (this.rightSidebar) this.rightSidebar.collapsed = true;
-		}
+		const layout = applyLayout();
+		this.deviceSize = layout.size;
+		if (this.leftSidebar) this.leftSidebar.collapsed = layout.leftCollapsed;
+		if (this.rightSidebar) this.rightSidebar.collapsed = layout.rightCollapsed;
 
 		// 断点类名切换后的下一帧再测量三栏位置
 		requestAnimationFrame(() => this.syncNavbarInsets());

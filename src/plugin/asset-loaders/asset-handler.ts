@@ -131,7 +131,7 @@ export class AssetHandler
 		this.globalDataStyles = new GlobalVariableStyles();
 		this.supportedPluginStyles = new SupportedPluginStyles();
 		this.websiteJS = new WebsiteJS();
-		this.websiteStyles = new AssetLoader("main-styles.css", webpageStyles, null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Static, LoadMethod.Async, 4);
+		this.websiteStyles = new AssetLoader("main-styles.css", webpageStyles, null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Static, LoadMethod.Default, 4);
 		this.deferredCSS = new AssetLoader("deferred.css", deferredCSS, null, AssetType.Style, InlinePolicy.InlineHead, true, Mutability.Static, LoadMethod.Defer, -1000);
 		this.simWorkerJS = new AssetLoader("graph-sim-worker.js", simWorkerJS, null, AssetType.Script, InlinePolicy.AutoHead, true, Mutability.Static);
 		this.deferredJS = new AssetLoader("deferred.js", deferredJS, null, AssetType.Script, InlinePolicy.InlineHead, true, Mutability.Static, LoadMethod.Defer, -1000);

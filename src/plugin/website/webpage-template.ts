@@ -4,6 +4,7 @@ import { ExportPipelineOptions } from "./pipeline-options";
 import { AssetHandler } from "../asset-loaders/asset-handler";
 import { AssetType } from "../asset-loaders/asset-types";
 import { Utils } from "../utils/utils";
+import { applyLayout } from "src/shared/layout";
 
 
 
@@ -104,12 +105,17 @@ export class WebpageTemplate
 		leftContent.style.setProperty("--sidebar-width", "var(--sidebar-width-left)");
 		rightContent.style.setProperty("--sidebar-width", "var(--sidebar-width-right)");
 
-		let leftSidebarScript = leftSidebar.createEl("script");
-		let rightSidebarScript = rightSidebar.createEl("script");
-		leftSidebarScript.setAttribute("defer", "");
-		rightSidebarScript.setAttribute("defer", "");
-		leftSidebarScript.innerHTML = `let ls = document.querySelector("#left-sidebar"); ls.classList.toggle("is-collapsed", window.innerWidth < 768); ls.style.setProperty("--sidebar-width", localStorage.getItem("sidebar-left-width"));`;
-		rightSidebarScript.innerHTML = `let rs = document.querySelector("#right-sidebar"); rs.classList.toggle("is-collapsed", window.innerWidth < 768); rs.style.setProperty("--sidebar-width", localStorage.getItem("sidebar-right-width"));`;
+		// 恢复访客拖动过的宽度，窄屏时收起侧边栏。键名与 sidebars.ts 保存时一致
+		const leftSidebarScript = leftSidebar.createEl("script");
+		const rightSidebarScript = rightSidebar.createEl("script");
+		leftSidebarScript.innerHTML = `let ls = document.querySelector("#left-sidebar"); ls.classList.toggle("is-collapsed", window.innerWidth < 768); ls.style.setProperty("--sidebar-width", localStorage.getItem("left-sidebar-width"));`;
+		rightSidebarScript.innerHTML = `let rs = document.querySelector("#right-sidebar"); rs.classList.toggle("is-collapsed", window.innerWidth < 768 || document.body.classList.contains("floating-sidebars")); rs.style.setProperty("--sidebar-width", localStorage.getItem("right-sidebar-width"));`;
+		// 右栏里的大纲可能很长，放在最前面，不等它解析完就收起
+		rightSidebar.prepend(rightSidebarScript);
+
+		// 正文出现之前就用上最终的布局，前端初始化时不再整页跳动。必须在正文之前、左栏之后
+		if (this.options.includeJS)
+			leftContent.createEl("script").innerHTML = `{ const layout = (${applyLayout.toString()})(); document.querySelector("#left-sidebar")?.classList.toggle("is-collapsed", layout.leftCollapsed); }`;
 
 		// delete sidebars if they are not needed
 		if (!this.options.sidebarOptions.enabled)

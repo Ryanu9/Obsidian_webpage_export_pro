@@ -213,11 +213,8 @@ export class AssetLoader extends Attachment
             switch(this.type)
             {
                 case AssetType.Style:
+					// 不能异步加载：页面会先以没有样式的状态出现，之后每生效一个样式表就整页跳动一次
 					include = `<link rel="stylesheet" href="${path}">`;
-					if (this.loadMethod == LoadMethod.Async)
-					{
-						include = `<link rel="preload" href="${path}" as="style" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="${path}"></noscript>`
-					}
                     return include;
                 case AssetType.Script:
 					include = `<script ${this.loadMethod} id="${this.basename + "-script"}" src="${path}" onload='this.onload=null;this.setAttribute(\"loaded\", \"true\")'></script>`;

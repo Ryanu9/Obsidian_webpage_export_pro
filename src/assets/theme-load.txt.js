@@ -10,7 +10,6 @@ else
 	document.body.classList.remove("theme-dark");
 }
 
-if (window.innerWidth < 480) document.body.classList.add("is-phone");
-else if (window.innerWidth < 768) document.body.classList.add("is-tablet");
-else if (window.innerWidth < 1024) document.body.classList.add("is-small-screen");
-else document.body.classList.add("is-large-screen");
+
+// 确定布局时不播放侧边栏的收起动画，前端初始化完成后移除这个类名
+document.body.classList.add("no-transition");

@@ -7,7 +7,7 @@ import pluginIds from "src/assets/plugin-style-ids.json";
 
 export class SupportedPluginStyles extends AssetLoader {
 	constructor() {
-		super("supported-plugins.css", "", null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Dynamic, LoadMethod.Async, 5);
+		super("supported-plugins.css", "", null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Dynamic, LoadMethod.Default, 5);
 	}
 
 	override async load() {

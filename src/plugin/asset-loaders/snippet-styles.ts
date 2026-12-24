@@ -6,7 +6,7 @@ export class SnippetStyles extends AssetLoader
 {
     constructor()
     {
-        super("snippets.css", "", null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Dynamic, LoadMethod.Async, 20);
+        super("snippets.css", "", null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Dynamic, LoadMethod.Default, 20);
     }
 
     private static getEnabledSnippets(): string[]

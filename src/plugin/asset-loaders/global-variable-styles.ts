@@ -7,7 +7,7 @@ export class GlobalVariableStyles extends AssetLoader
 {
     constructor()
     {
-        super("global-variable-styles.css", "", null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Dynamic, LoadMethod.Async, 6);
+        super("global-variable-styles.css", "", null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Dynamic, LoadMethod.Default, 6);
     }
     
     override async load()

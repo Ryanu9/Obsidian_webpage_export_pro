@@ -24,17 +24,6 @@ export function getTextNodes(element: Element) {
 	return textNodes;
 }
 
-export function getLengthInPixels(cssString: string, contextElement: Element): number {
-	const tempElement = document.createElement('div');
-	tempElement.style.position = 'absolute';
-	tempElement.style.visibility = 'hidden';
-	tempElement.style.width = cssString;
-	contextElement.appendChild(tempElement);
-	const lengthInPixels = tempElement.offsetWidth;
-	contextElement.removeChild(tempElement);
-	return lengthInPixels;
-}
-
 //#endregion
 
 //#region Bounds
