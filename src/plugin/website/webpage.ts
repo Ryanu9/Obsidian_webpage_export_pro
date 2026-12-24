@@ -587,6 +587,8 @@ export class Webpage extends Attachment {
 			this.remapEmbedLinks();
 		}
 
+		if (this.exportOptions.addHeadTag) this.preloadFirstImage();
+
 		// 放在链接修正之后，属性栏里的 ?query= 标签链接和外部链接不需要再解析
 		this.insertPageMeta();
 
@@ -873,14 +875,6 @@ export class Webpage extends Attachment {
 			head += `<meta name="author" content="${this.author}">`;
 		}
 
-		// CWV LCP: preload the first image (likely LCP element) to start loading it earlier
-		// 加密页跳过：<head> 不在加密范围内，预加载链接会以明文暴露正文里的图片地址
-		const firstImg = this.isEncryptedPage ? null : this.viewElement?.querySelector("img");
-		const firstImgSrc = firstImg?.getAttribute("src");
-		if (firstImgSrc && !firstImgSrc.startsWith("data:")) {
-			head += `<link rel="preload" as="image" href="${firstImgSrc}" fetchpriority="high">`;
-		}
-
 		this.pageDocument.head.innerHTML = head + this.pageDocument.head.innerHTML;
 
 		// 代码块、属性栏的样式内联到 <head> 末尾（与前端运行时注入的位置、先后顺序一致，层叠顺序不变），首屏就是最终外观。
@@ -890,6 +884,25 @@ export class Webpage extends Attachment {
 		if (this.exportOptions.propertiesOptions.showYamlProperties) {
 			this.pageDocument.head.insertAdjacentHTML("beforeend", `<style id="${YAML_PROPERTIES_STYLE_ID}">${minifyCss(yamlPropertiesStyles)}</style>`);
 		}
+	}
+
+	/**
+	 * CWV LCP: preload the first image (likely LCP element) to start loading it earlier
+	 * 必须在链接修正之后调用：修正之前的地址是 app://…/本机绝对路径，写进页面既加载不了，又会暴露本地目录。
+	 * 加密页跳过：<head> 不在加密范围内，预加载链接会以明文暴露正文里的图片地址
+	 */
+	private preloadFirstImage() {
+		if (this.isEncryptedPage) return;
+		const src = this.viewElement?.querySelector("img")?.getAttribute("src");
+		if (!src || /^(data|app):/.test(src)) return;
+
+		const link = this.pageDocument.createElement("link");
+		link.rel = "preload";
+		link.setAttribute("as", "image");
+		link.setAttribute("href", src);
+		link.setAttribute("fetchpriority", "high");
+		// 相对地址以 <base> 为准，必须放在它后面
+		this.pageDocument.head.querySelector("base")?.after(link);
 	}
 
 	/**
