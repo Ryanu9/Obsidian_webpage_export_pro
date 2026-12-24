@@ -2289,8 +2289,7 @@ a.backlink {
 	width: 100%;
 	justify-content: center;
 	gap: 0;
-	margin-top: 0.4em;
-	margin-bottom: 0.2em;
+	margin-bottom: 0.4em;
 }
 
 .header #aliases .feature-header {
@@ -2299,16 +2298,19 @@ a.backlink {
 
 .header #aliases .aliases-content {
 	justify-content: center;
-	gap: 0.5em;
+	gap: 0.45em;
 }
 
+/* 半透明底色 + 细描边：页面有背景图时，深浅区域上的文字都清楚 */
 .header #aliases .aliases-content .alias {
+	font-family: var(--font-interface);
 	font-size: 0.8em;
-	color: var(--text-faint);
-	background-color: var(--background-modifier-hover);
-	padding: 0.15em 0.65em;
-	border-radius: 1em;
-	letter-spacing: 0.02em;
+	line-height: 1.5;
+	color: color-mix(in srgb, var(--text-normal) 65%, var(--text-muted));
+	background-color: color-mix(in srgb, var(--background-primary) 45%, transparent);
+	border: 1px solid color-mix(in srgb, var(--text-normal) 22%, transparent);
+	border-radius: 999px;
+	padding: 0.1em 0.8em;
 }
 
 /*#endregion */
