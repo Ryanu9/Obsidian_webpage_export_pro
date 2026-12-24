@@ -108,6 +108,7 @@ await esbuild.build({
   loader: {
     '.txt.js': 'text',
     '.txt.css': 'text',
+    '.svg': 'text',
     '.wasm': 'binary',
     '.png': 'binary',
   },

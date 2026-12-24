@@ -3,6 +3,9 @@ import webpageStyles from "src/assets/plugin-styles.txt.css";
 import deferredJS from "src/assets/deferred.txt.js";
 import deferredCSS from "src/assets/deferred.txt.css";
 import themeLoadJS from "src/assets/theme-load.txt.js";
+import windowsIcon from "src/assets/windows.svg";
+import linuxIcon from "src/assets/linux.svg";
+import bothIcon from "src/assets/both.svg";
 
 import minisearchJS from "src/assets/minisearch.txt.js";
 
@@ -107,6 +110,7 @@ export class AssetHandler
 	public static backgroundImageLight: BackgroundImage;
 	public static backgroundImageDark: BackgroundImage;
 	public static customHeadContent: CustomHeadContent;
+	public static machineTypeIcons: AssetLoader[] = [];
 	public static mainJsModTime: number = 0;
 	public static mainJsPath: Path;
 
@@ -140,6 +144,9 @@ export class AssetHandler
 		this.backgroundImageLight = new BackgroundImage("light");
 		this.backgroundImageDark = new BackgroundImage("dark");
 		this.customHeadContent = new CustomHeadContent();
+		// 靶机库卡片的系统图标。前端按固定文件名引用，见 src/frontend/main/document.ts 的 createSVGIcon
+		this.machineTypeIcons = Object.entries({ windows: windowsIcon, linux: linuxIcon, both: bothIcon }).map(([name, svg]) =>
+			new AssetLoader(`${name}.svg`, svg, null, AssetType.Media, InlinePolicy.Download, false, Mutability.Static));
 
 
 		this.initPaths();
@@ -236,7 +243,9 @@ export class AssetHandler
 
 		if (options.inlineMedia)
 		{
-			downloads = downloads.filter(asset => asset.type != AssetType.Media);
+			// 靶机库图标由前端按路径加载，无法内联，仍然单独导出；合并成单个文件时没有地方放，不导出
+			const keptIcons = options.combineAsSingleFile ? [] : this.machineTypeIcons;
+			downloads = downloads.filter(asset => asset.type != AssetType.Media || keptIcons.includes(asset));
 		}
 		if (options.inlineFonts)
 		{
