@@ -17,6 +17,7 @@ import { Giscus } from "./giscus";
 import { CodeBlockManager } from "./code-block-manager";
 import { SectionHeights } from "./section-heights";
 import { MediaManager } from "./media";
+import { upgradeOldFileEmbeds } from "../../shared/file-card";
 import { ImageZoom } from "./image-zoom";
 import { LongImageCollapse } from "./long-image-collapse";
 import { createCreatedUpdatedBar, insertCreatedUpdatedBar, refreshCreatedUpdatedTimes } from "src/shared/page-meta";
@@ -401,6 +402,7 @@ export class WebpageDocument {
 		// media enhancements can still wait for idle time.
 		if (this.documentEl) {
 			const documentEl = this.documentEl;
+			upgradeOldFileEmbeds(documentEl);
 			this.codeBlockManager?.dispose();
 			this.sectionHeights?.dispose();
 			this.sectionHeights = new SectionHeights(documentEl);

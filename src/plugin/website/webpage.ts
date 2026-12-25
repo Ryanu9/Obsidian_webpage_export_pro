@@ -17,6 +17,7 @@ import { FeaturedHomepage } from "src/plugin/features/featured-homepage";
 import { CODE_BLOCK_STYLE_ID, codeBlockStyles } from "src/shared/code-block-styles";
 import { getImageSize, NATURAL_SIZE_ATTRIBUTE } from "src/plugin/utils/image-size";
 import { createCreatedUpdatedBar, createInsertedFeature, createYamlProperties, fillAliases, fillTags, getDisplayedTags, insertCreatedUpdatedBar, insertYamlProperties, moveAliasesAfterCreatedUpdatedBar, yamlPropertiesStyles, YAML_PROPERTIES_STYLE_ID } from "src/shared/page-meta";
+import { insertFileCard } from "src/shared/file-card";
 import * as crypto from "crypto";
 
 export class WebpageOutputData {
@@ -287,7 +288,7 @@ export class Webpage extends Attachment {
 			return "";
 		}
 
-		const skipSelector = ".featured-homepage, .math, svg, img, .frontmatter, .metadata-container, .yaml-properties-container, .created-updated-bar, #tags, #aliases, .heading-after, style, script, .heading-collapse-indicator, .heading-anchor-copy-button, .list-bullet, .copy-code-button, .code-lang-label";
+		const skipSelector = ".featured-homepage, .math, svg, img, .frontmatter, .metadata-container, .yaml-properties-container, .created-updated-bar, #tags, #aliases, .file-card-meta, .heading-after, style, script, .heading-collapse-indicator, .heading-anchor-copy-button, .list-bullet, .copy-code-button, .code-lang-label";
 		const blockTags = new Set(['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TR', 'BLOCKQUOTE', 'PRE', 'HR', 'BR', 'UL', 'OL', 'TABLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER']);
 
 		function extractText(element: Element): string {
@@ -449,7 +450,7 @@ export class Webpage extends Attachment {
 			if (!this.viewElement) return "";
 			const content = this.viewElement.cloneNode(true) as HTMLElement;
 			content.querySelectorAll(`h1, h2, h3, h4, h5, h6, .mermaid, table, mjx-container, style, script, 
-.breadcrumb-container, .mod-header, .mod-footer, .metadata-container, .frontmatter, .yaml-properties-container, .created-updated-bar, #tags, #aliases, img[src^="data:"]`).forEach((heading) => heading.remove());
+.breadcrumb-container, .mod-header, .mod-footer, .metadata-container, .frontmatter, .yaml-properties-container, .created-updated-bar, #tags, #aliases, .file-card-meta, img[src^="data:"]`).forEach((heading) => heading.remove());
 
 			description = content.innerText || content.textContent || "";
 			content.remove();
@@ -564,9 +565,9 @@ export class Webpage extends Attachment {
 		const srcEls = (Array.from(this.pageDocument.querySelectorAll(".obsidian-document [src]:not(head *)")) as HTMLImageElement[]);
 		return srcEls;
 	}
-	/** 面包屑的首页链接本来就是导出后的地址，不是笔记链接：不参与链接修正，也不计入页面之间的链接（关系图等） */
+	/** 面包屑的首页链接、附件卡片本来就是导出后的地址，不是笔记链接：不参与链接修正，也不计入页面之间的链接（关系图等） */
 	private get hrefLinkElements(): HTMLAnchorElement[] {
-		const hrefEls = (Array.from(this.pageDocument.querySelectorAll(".obsidian-document [href]:not(head *, .breadcrumb-container *, #tags *)")) as HTMLAnchorElement[]);
+		const hrefEls = (Array.from(this.pageDocument.querySelectorAll(".obsidian-document [href]:not(head *, .breadcrumb-container *, #tags *, .file-card, .file-link[href^='data:'])")) as HTMLAnchorElement[]);
 		return hrefEls;
 	}
 	private get linksToOtherFiles(): string[] {
@@ -684,11 +685,13 @@ export class Webpage extends Attachment {
 	}
 
 	public async getAttachments(): Promise<Attachment[]> {
-		const sources = [this.frontmatterImageSrc, ...this.srcLinks].filter((src) => src && src.trim().length > 0);
+		// 普通链接 [[工具.zip]] 指向的文件也要一起导出，否则点开是 404
+		const linkedFiles = this.hrefLinkElements.map((link) => this.getLinkedFile(link)?.path ?? "");
+		const sources = [this.frontmatterImageSrc, ...this.srcLinks, ...linkedFiles].filter((src) => src && src.trim().length > 0);
 		for (const src of sources) {
-			if ((!src.startsWith("app://") && /\w+:(\/\/|\\\\)/.exec(src)) || // link is a URL except for app://
-				src.startsWith("data:")) // link is a data URL
-				continue;
+			// data URL 可能有几 MB，要先排除：下面的正则遇到很长的连续字符会卡死
+			if (src.startsWith("data:")) continue;
+			if (!src.startsWith("app://") && /\w+:(\/\/|\\\\)/.exec(src)) continue; // link is a URL except for app://
 
 			const sourcePath = this.website.getFilePathFromSrc(src, this.source.path).pathname;
 			let attachment = this.attachments.find((attachment) => attachment.sourcePath == sourcePath);
@@ -707,11 +710,37 @@ export class Webpage extends Attachment {
 		return this.attachments;
 	}
 
+	/** 普通链接 [[工具.zip]] 指向的附件。指向笔记、白板等时返回 undefined */
+	private getLinkedFile(link: HTMLElement): TFile | undefined {
+		const href = link.getAttribute("href")?.split("#")[0];
+		if (!href || !link.classList.contains("internal-link") || /^\w+:/.test(href)) return undefined;
+
+		const file = app.vault.getFileByPath(this.website.getFilePathFromSrc(href, this.source.path).pathname);
+		const isNote = !file || (MarkdownRendererAPI.isConvertable(file.extension) && !MarkdownRendererAPI.viewableMediaExtensions.contains(file.extension));
+		return isNote ? undefined : file;
+	}
+
+	/** 图片、音视频和 PDF 在新标签页打开，其他附件下载，文件名用原来的 */
+	private setFileLink(link: HTMLElement, file: TFile) {
+		// 选中导出的图片等有自己的页面，按普通页面处理
+		const attachment = this.website.index.getFile(file.path);
+		if (!attachment || attachment instanceof Webpage) return;
+
+		link.classList.add("file-link");
+		if (MarkdownRendererAPI.extentionToTag(file.extension) != "iframe") link.setAttribute("target", "_blank");
+		else link.setAttribute("download", file.name);
+
+		// 单文件导出没有单独的附件文件
+		if (this.exportOptions.inlineMedia && attachment.data instanceof Buffer)
+			link.setAttribute("href", `data:application/octet-stream;base64,${attachment.data.toString("base64")}`);
+	}
+
 	public resolveLink(link: string | null, linkEl: HTMLElement, preferAttachment: boolean = false): string | undefined {
 		if (!link) return "";
-		if ((!link.startsWith("app://") && /\w+:(\/\/|\\\\)/.exec(link)))
-			return;
+		// 要在正则之前，见 getAttachments
 		if (link.startsWith("data:"))
+			return;
+		if ((!link.startsWith("app://") && /\w+:(\/\/|\\\\)/.exec(link)))
 			return;
 		if (link?.startsWith("?"))
 			return;
@@ -787,10 +816,12 @@ export class Webpage extends Attachment {
 		const links = this.hrefLinkElements;
 		for (const link of links) {
 			const href = link.getAttribute("href");
+			const linkedFile = this.getLinkedFile(link);
 			const newHref = this.resolveLink(href, link);
 			link.setAttribute("href", newHref ?? href ?? "");
 			link.setAttribute("target", "_self");
 			link.classList.toggle("is-unresolved", !newHref);
+			if (linkedFile) this.setFileLink(link, linkedFile);
 		}
 	}
 
@@ -846,6 +877,12 @@ export class Webpage extends Attachment {
 			link.setAttribute("src", newSrc ?? src ?? "");
 			link.setAttribute("target", "_self");
 			link.classList.toggle("is-unresolved", !newSrc);
+
+			if (link.matches(".file-embed.mod-generic")) {
+				const fileName = src && !src.startsWith("data:") ? this.website.getFilePathFromSrc(src, this.source.path).fullName : undefined;
+				insertFileCard(link, fileName, moment.locale());
+				continue;
+			}
 
 			const tag = link.tagName.toLowerCase();
 			switch (tag) {
@@ -975,7 +1012,7 @@ export class Webpage extends Attachment {
 			if (filePath.isEmpty || filePath.isDirectory || filePath.isAbsolute) continue;
 
 			const base64 = await filePath.readAsString("base64");
-			if (!base64) return;
+			if (!base64) continue; // 找不到的附件
 
 			let ext = filePath.extensionName;
 

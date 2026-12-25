@@ -31,7 +31,6 @@ import { Aliases } from "./aliases";
 import { Copyright } from "./copyright";
 import { FooterLinks } from "./footer-links";
 import { TocScrollSpy } from "./toc-scrollspy";
-import { AttachmentDownload } from "./attachment-download";
 import { ModalSearch } from "./modal-search";
 import MiniSearch from "minisearch";
 
@@ -184,7 +183,6 @@ export class ObsidianWebsite {
 		if (leftSidebarEl) this.leftSidebar = new Sidebar(leftSidebarEl);
 		if (rightSidebarEl) this.rightSidebar = new Sidebar(rightSidebarEl);
 		this.tocScrollSpy = new TocScrollSpy();
-		new AttachmentDownload();
 		// Initialize search UIs without loading the search index until the user interacts with search.
 		this.initSearchDeferred();
 

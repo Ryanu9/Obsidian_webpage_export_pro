@@ -1,7 +1,8 @@
 import { FilePreviewPopover } from "./link-preview";
 import { ImageZoom } from "./image-zoom";
 
-const LINK_SELECTOR = ".internal-link, a.tag, a.tree-item-self, a.footnote-link";
+// .file-link 指向附件，不是页面，交给浏览器打开或下载
+const LINK_SELECTOR = ".internal-link:not(.file-link), a.tag, a.tree-item-self, a.footnote-link";
 const FEATURED_TAG_SELECTOR = "[data-featured-tag-search]";
 const FEATURED_CARD_SELECTOR = ".featured-card";
 const FEATURED_CARD_IMAGE_SELECTOR = ".featured-card__media img";

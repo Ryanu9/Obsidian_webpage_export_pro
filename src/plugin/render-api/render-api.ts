@@ -680,7 +680,8 @@ export namespace _MarkdownRendererInternal {
 	async function createMarkdownDocument(note: RenderedNote, banner: Element | null, file: TFile, options: MarkdownRendererOptions): Promise<HTMLElement> {
 		const newMarkdownEl = batchDocument.body.createDiv({ attr: { class: "obsidian-document " + note.previewClass } });
 		const newSizerEl = newMarkdownEl.createDiv({ attr: { class: "markdown-preview-sizer markdown-preview-section" } });
-		newSizerEl.innerHTML = note.sizerHtml;
+		// 附件嵌入在段落 <p> 里放了 <div>，重新解析时段落会在那里断开，后面的文字就掉到段落外面。先换成 <span>
+		newSizerEl.innerHTML = note.sizerHtml.replace(/<div class="file-embed-title">([\s\S]*?)<\/div>/g, '<span class="file-embed-title">$1</span>');
 
 		// insert the banner plugin's banner before the sizer element
 		if (banner) newSizerEl.before(banner);

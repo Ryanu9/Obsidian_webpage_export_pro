@@ -212,51 +212,140 @@ button:not(.clickable-icon) {
 	background-color: transparent;
 }
 
-/* Attachment Download Styles */
+/*#region Attachment cards (src/shared/file-card.ts) */
+/* Embeds of missing files, and pages from older versions before the script replaces them */
 .internal-embed.file-embed {
 	display: none !important;
 }
 
-.file-embed-title {
-	cursor: pointer !important;
+.file-card-embed {
+	display: block;
+}
+
+.file-card {
+	--file-color: var(--text-muted);
 	display: flex;
 	align-items: center;
-	padding: 12px 16px;
+	gap: 12px;
+	box-sizing: border-box;
+	width: fit-content;
+	min-width: min(100%, 320px);
+	max-width: 100%;
 	margin: 8px 0;
-	background: var(--background-secondary-alt);
+	padding: 10px 14px 10px 10px;
 	border: 1px solid var(--background-modifier-border);
-	border-radius: 8px;
-	transition: all 0.2s ease;
-	font-weight: 500;
-	font-size: 16px;
+	border-radius: 10px;
+	background: var(--background-secondary-alt);
+	line-height: 1.4;
+	transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.file-card,
+.file-card:hover {
 	color: var(--text-normal);
-	max-width: fit-content;
+	text-decoration: none;
 }
 
-.file-embed-title:hover {
-	background: var(--background-modifier-hover);
-	border-color: var(--interactive-accent);
-	transform: translateY(-1px);
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+.file-card:hover {
+	border-color: color-mix(in srgb, var(--file-color) 55%, transparent);
+	background: color-mix(in srgb, var(--file-color) 6%, var(--background-secondary-alt));
 }
 
-.file-embed-icon {
-	margin-right: 8px;
-	opacity: 0.8;
-	transition: opacity 0.2s ease;
+.file-card:focus-visible {
+	outline: 2px solid var(--file-color);
+	outline-offset: 2px;
+}
+
+.file-card-icon {
 	display: flex;
+	flex: none;
 	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--file-color) 14%, transparent);
+	color: var(--file-color);
 }
 
-.file-embed-title:hover .file-embed-icon {
-	opacity: 1;
+/* Theme colours are tuned for dark backgrounds; darken them for contrast on light ones */
+.theme-light .file-card-icon {
+	color: color-mix(in srgb, var(--file-color) 72%, black);
 }
 
-.file-embed-icon svg {
+.file-card-icon svg {
+	width: 20px;
+	height: 20px;
+}
+
+.file-card-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.file-card-name {
+	font-size: 0.95em;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.file-card-meta {
+	color: var(--text-muted);
+	font-size: 0.8em;
+}
+
+.file-card-download {
+	display: flex;
+	flex: none;
+	margin-left: 8px;
+	color: var(--text-faint);
+	transition: color 0.15s ease;
+}
+
+.file-card:hover .file-card-download {
+	color: var(--text-normal);
+}
+
+.file-card-download svg {
 	width: 18px;
 	height: 18px;
-	fill: var(--interactive-accent);
 }
+
+.file-card:is([data-type="archive"], [data-type="key"]) {
+	--file-color: var(--color-yellow);
+}
+
+.file-card[data-type="slides"] {
+	--file-color: var(--color-orange);
+}
+
+.file-card:is([data-type="book"], [data-type="video"]) {
+	--file-color: var(--color-red);
+}
+
+.file-card:is([data-type="document"], [data-type="database"]) {
+	--file-color: var(--color-blue);
+}
+
+.file-card:is([data-type="sheet"], [data-type="capture"]) {
+	--file-color: var(--color-green);
+}
+
+.file-card:is([data-type="code"], [data-type="data"]) {
+	--file-color: var(--color-cyan);
+}
+
+.file-card:is([data-type="app"], [data-type="diagram"]) {
+	--file-color: var(--color-purple);
+}
+
+.file-card:is([data-type="image"], [data-type="audio"]) {
+	--file-color: var(--color-pink);
+}
+/*#endregion */
 
 /*#region Footnotes */
 .footnote-highlight {
