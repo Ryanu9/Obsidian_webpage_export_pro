@@ -37,8 +37,10 @@ export class SupportedPluginStyles extends AssetLoader {
 			this.data += "\n\n /* ---- */\n\n";
 		}
 
-		// iconize
-		this.data += await OtherPluginStyles.getStyleForPlugin("obsidian-icon-folder");
+		// 这些插件生成的内容依赖自己的 styles.css：图标的尺寸，命令提示符的颜色变量
+		for (const pluginId of ["obsidian-icon-folder", "code-highlight"]) {
+			this.data += "\n" + await OtherPluginStyles.getStyleForPlugin(pluginId);
+		}
 
 		await super.load();
 	}

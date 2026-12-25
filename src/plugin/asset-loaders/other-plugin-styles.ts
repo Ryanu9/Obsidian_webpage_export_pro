@@ -15,7 +15,11 @@ export class OtherPluginStyles extends AssetLoader
 
 	public static async getStyleForPlugin(pluginName: string): Promise<string>
 	{
-		const path = AssetHandler.vaultPluginsPath.joinString(pluginName.replace("\n", ""), "styles.css");
+		const pluginId = pluginName.replace("\n", "");
+		// 插件的文件夹名不一定等于插件 id
+		// @ts-ignore
+		const folder = app.plugins.manifests[pluginId]?.dir?.split("/").pop() ?? pluginId;
+		const path = AssetHandler.vaultPluginsPath.joinString(folder, "styles.css");
 		if (!path.exists) return "";
 		
 		return await path.readAsString() ?? "";
