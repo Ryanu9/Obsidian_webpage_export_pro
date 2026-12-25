@@ -1598,6 +1598,16 @@ input[type=search]::-moz-search-clear-button {
 	width: min(800px, 100%);
 }
 
+/* 预览不在 .obsidian-document 里，正文的图片规则对它无效。!important 用来压过片段给正文图片设的固定宽度，否则会超出预览框 */
+.search-container > .search-space > .search-layout > .preview-container .preview-inner img {
+	max-width: 100% !important;
+}
+
+/* 抵消图片的 height 属性，保持原比例。用 :where 不覆盖片段给封面图设的高度 */
+:where(.search-container .preview-inner img[width][height]) {
+	height: auto;
+}
+
 .search-container > .search-space > .search-layout > .preview-container .preview-inner:has(> .password-lock__panel) {
 	min-height: 100%;
 	display: flex;
