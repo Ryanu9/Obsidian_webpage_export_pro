@@ -81,13 +81,35 @@ export const language: i18n =
 	},
 	settings:
 	{
-		title: "HTML Export Settings",
 		support: "Support the continued development of this plugin (Part of the sponsorship will be given to the original author).",
 		debug: "Copy debug info to clipboard",
+		page: {
+			searchPlaceholder: "Search settings...",
+			noResults: "No matching settings.",
+			layoutGroup: "Layout and navigation",
+			contentGroup: "Page content",
+			homeAndFooterGroup: "Homepage and footer",
+			otherGroup: "Other",
+			passwordGroup: "Passwords",
+			lockScreenGroup: "Unlock screen",
+			linksAndFilesGroup: "Links and files",
+			propertiesGroup: "Note properties",
+			placementGroup: "Position on the page (advanced)",
+			linkText: "Text",
+			linkUrl: "URL",
+			addLink: "Add link",
+			removeLink: "Remove link",
+			moveUp: "Move up",
+			onePerLine: "One per line.",
+			showPassword: "Show or hide password",
+			invalidNumber: "Enter a number",
+			copy: "Copy",
+			debugCopied: "Debug info copied to clipboard",
+			giscusImported: "Giscus settings filled in from the script",
+		},
 		unavailableSetting: "⚠️ This feature is not available in {0} mode.",
 		pageFeatures: {
 			title: "Page Features",
-			description: "Control various features of the exported page."
 		},
 		baseFeatures:
 		{
@@ -243,7 +265,6 @@ export const language: i18n =
 		},
 		styleOptionsSection: {
 			title: "Style Options",
-			description: "Configure which styles are included with the export"
 		},
 		makeOfflineCompatible: {
 			title: "Make Offline Compatible",
@@ -259,7 +280,6 @@ export const language: i18n =
 		},
 		generalSettingsSection: {
 			title: "General Settings",
-			description: "Control simple settings like the favicon and site metadata",
 		},
 		favicon: {
 			title: "Favicon image",
@@ -293,7 +313,6 @@ export const language: i18n =
 		},
 		exportSettingsSection: {
 			title: "Export Settings",
-			description: "Control more technical export settings like controling how links are generated",
 		},
 		relativeHeaderLinks: {
 			title: "Use Relative Header Links",
@@ -309,7 +328,6 @@ export const language: i18n =
 		},
 		obsidianSettingsSection: {
 			title: "Obsidian Settings",
-			description: "Control how the plugin functions inside Obsidian",
 		},
 		logLevel: {
 			title: "Log Level",
@@ -319,15 +337,24 @@ export const language: i18n =
 			title: "Title Property",
 			description: "The property to use as the title of the document",
 		},
+		rssDateProperty: {
+			title: "RSS Date Property",
+			description: "The property to use as the date in the RSS feed. Notes without it use their modified time.",
+		},
+		deleteOldFiles: {
+			title: "Delete Old Files",
+			description: "After an export, delete files from earlier exports that are no longer part of the site. Fonts are kept.",
+		},
 		pageEncryption: {
 			title: "Page Encryption",
-			description: "Settings for password-protected pages.",
 			info_enablePageEncryption: "Enable page encryption",
 			info_defaultEncryptionPassword: "Default encryption password",
 			info_masterEncryptionPassword: "Master password for all encrypted pages (leave empty to disable)",
 			info_encryptionPromptText: "Unlock screen title",
 			info_encryptionDescriptionText: "Unlock screen description",
 			info_enableGiscusOnEncryptedPages: "Enable Giscus comments on encrypted pages",
+			desc_enablePageEncryption: "Notes with the property `locked: true` ask for a password when opened.",
+			desc_defaultEncryptionPassword: "Used by locked notes that have no `password` property of their own.",
 		},
 		lockScreen: {
 			title: "This content is encrypted",

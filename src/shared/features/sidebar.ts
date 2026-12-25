@@ -9,11 +9,11 @@ export class SidebarOptions extends FeatureOptions
 	leftDefaultWidth: string = "20em";
 
 	info_allowResizing = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: i18n.settings.sidebars.info_allowResizing
 	});
 	info_allowCollapsing = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: i18n.settings.sidebars.info_allowCollapsing
 	});
 	info_rightDefaultWidth = new FeatureSettingInfo({

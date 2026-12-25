@@ -85,13 +85,40 @@ export interface i18n {
 	}
 	settings:
 	{
-		title: string;
 		support: string;
 		debug: string;
+		/** 设置页的分组标题、按钮和提示 */
+		page: {
+			searchPlaceholder: string;
+			noResults: string;
+			layoutGroup: string;
+			contentGroup: string;
+			homeAndFooterGroup: string;
+			otherGroup: string;
+			passwordGroup: string;
+			lockScreenGroup: string;
+			linksAndFilesGroup: string;
+			propertiesGroup: string;
+			placementGroup: string;
+			linkText: string;
+			linkUrl: string;
+			addLink: string;
+			removeLink: string;
+			moveUp: string;
+			onePerLine: string;
+			showPassword: string;
+			invalidNumber: string;
+			copy: string;
+			debugCopied: string;
+			giscusImported: string;
+		},
+		/** 选项的名称，以选项的键名为键。没有翻译时由键名生成英文名称 */
+		optionNames?: Record<string, string>;
+		/** 下拉框里各个值的名称，以选项的键名和值为键。没有翻译时显示原来的名称 */
+		optionValues?: Record<string, Record<string, string>>;
 		unavailableSetting: string;
 		pageFeatures: {
 			title: string;
-			description: string;
 		},
 		baseFeatures:
 		{
@@ -247,7 +274,6 @@ export interface i18n {
 		},
 		styleOptionsSection: {
 			title: string;
-			description: string;
 		},
 		makeOfflineCompatible: {
 			title: string;
@@ -263,7 +289,6 @@ export interface i18n {
 		},
 		generalSettingsSection: {
 			title: string;
-			description: string;
 		},
 		favicon: {
 			title: string;
@@ -297,7 +322,6 @@ export interface i18n {
 		},
 		exportSettingsSection: {
 			title: string;
-			description: string;
 		},
 		relativeHeaderLinks: {
 			title: string;
@@ -313,7 +337,6 @@ export interface i18n {
 		},
 		obsidianSettingsSection: {
 			title: string;
-			description: string;
 		},
 		logLevel: {
 			title: string;
@@ -323,15 +346,24 @@ export interface i18n {
 			title: string;
 			description: string;
 		},
-		pageEncryption: {
+		rssDateProperty: {
 			title: string;
 			description: string;
+		},
+		deleteOldFiles: {
+			title: string;
+			description: string;
+		},
+		pageEncryption: {
+			title: string;
 			info_enablePageEncryption: string;
 			info_defaultEncryptionPassword: string;
 			info_masterEncryptionPassword: string;
 			info_encryptionPromptText: string;
 			info_encryptionDescriptionText: string;
 			info_enableGiscusOnEncryptedPages: string;
+			desc_enablePageEncryption: string;
+			desc_defaultEncryptionPassword: string;
 		},
 		lockScreen: {
 			title: string;

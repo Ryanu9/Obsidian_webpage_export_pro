@@ -293,32 +293,197 @@ button.html-progress-cancel
 }
 
 
-/* Settings sections */
-details.settings-section
+/* Settings page */
+.webpage-html-settings .html-export-search
 {
-	padding-left: 2em;
-	border-left: 1px solid var(--interactive-accent);
+	position: relative;
+	margin-bottom: 12px;
 }
 
-details.settings-section > summary
+.html-export-search .search-input-container
+{
+	width: 100%;
+}
+
+.html-export-tabs
+{
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 20px;
+}
+
+button.html-export-tab
+{
+	padding: 4px 12px;
+	height: auto;
+	border-radius: var(--radius-s);
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+
+button.html-export-tab:hover
+{
+	background: var(--background-modifier-hover);
+}
+
+button.html-export-tab.is-active
+{
+	background: var(--background-modifier-active-hover);
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+
+/* 标签页的标题只在搜索时显示，用来说明结果来自哪一页 */
+.html-export-panel-title
+{
+	display: none;
+	margin: 1.5em 0 0.75em;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+
+.is-searching > .html-export-panel > .html-export-panel-title
+{
+	display: block;
+}
+
+.html-export-no-results
+{
+	padding: 2em 0;
+	text-align: center;
+	color: var(--text-muted);
+}
+
+.html-export-support
+{
+	margin-top: 36px;
+}
+
+.is-searching > .html-export-support
+{
+	display: none;
+}
+
+/* 没有说明的行只有一行字，和右侧控件居中对齐 */
+.webpage-html-settings .setting-item:not(.html-export-wide-row):has(> .setting-item-info > .setting-item-description:empty),
+.html-export-support .setting-item
+{
+	align-items: center;
+}
+
+.html-export-setting-error
+{
+	margin-top: 4px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-error);
+}
+
+.html-export-setting-error:empty
+{
+	display: none;
+}
+
+.setting-item + .html-export-setting-error
+{
+	margin: 0 0 0.75rem;
+}
+
+/* 路径、网址等较长的内容，输入框占更多宽度 */
+.html-export-path-row .setting-item-control
+{
+	flex: 1 1 50%;
+}
+
+.html-export-path-row input[type="text"]
+{
+	flex: 1;
+	min-width: 0;
+}
+
+.setting-item.html-export-path-row .setting-item-control button:not(.clickable-icon)
+{
+	flex: none;
+	width: auto;
+}
+
+/* 说明在上、控件在下，控件占满整行 */
+.setting-item.html-export-wide-row
+{
+	flex-direction: column;
+	align-items: stretch;
+	gap: 8px;
+}
+
+.html-export-wide-row .setting-item-control
+{
+	flex-direction: column;
+	align-items: stretch;
+}
+
+.html-export-wide-row textarea
+{
+	width: 100%;
+	height: 100px;
+	resize: vertical;
+}
+
+.html-export-wide-row button
+{
+	align-self: flex-start;
+}
+
+.html-export-link-row
 {
 	display: flex;
 	align-items: center;
-	gap: 1em;
-	margin-left: -1em;
+	gap: 6px;
 }
 
-details.settings-section > summary > svg
+.html-export-link-row .html-export-link-text
 {
-	min-width: 18px;
-	min-height: 18px;
-	rotate: 0deg;
-	transition: rotate 0.2s;
+	flex: 1 1 8em;
+	min-width: 0;
 }
 
-details.settings-section[open] > summary > svg
+.html-export-link-row .html-export-link-url
 {
-	rotate: 90deg;
+	flex: 3 1 12em;
+	min-width: 0;
+}
+
+.webpage-html-settings .clickable-icon.is-hidden
+{
+	visibility: hidden;
+}
+
+.webpage-html-settings .html-export-slider
+{
+	width: 160px;
+}
+
+.webpage-html-settings .html-export-slider-value
+{
+	width: 64px;
+}
+
+.html-export-placement
+{
+	margin-top: 1.5em;
+}
+
+.html-export-placement > summary
+{
+	margin-bottom: 0.5em;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	cursor: var(--cursor);
+}
+
+.html-export-placement .setting-group
+{
+	margin-top: 0.75em;
 }
 
 /* 文件夹数量显示的样式 */

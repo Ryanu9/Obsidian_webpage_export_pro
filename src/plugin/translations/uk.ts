@@ -80,13 +80,35 @@ export const language: i18n =
 	},
 	settings:
 	{
-		title: "Налаштування експорту HTML",
 		support: "Підтримайте подальшу розробку цього плагіна (Частина спонсорської допомоги буде передана оригінальному автору).",
 		debug: "Копіювати відлагоджувальну інформацію в буфер обміну",
+		page: {
+			searchPlaceholder: "Пошук налаштувань...",
+			noResults: "Налаштувань не знайдено.",
+			layoutGroup: "Макет і навігація",
+			contentGroup: "Вміст сторінки",
+			homeAndFooterGroup: "Головна сторінка та нижній колонтитул",
+			otherGroup: "Інше",
+			passwordGroup: "Паролі",
+			lockScreenGroup: "Екран розблокування",
+			linksAndFilesGroup: "Посилання та файли",
+			propertiesGroup: "Властивості нотаток",
+			placementGroup: "Розташування на сторінці (додатково)",
+			linkText: "Текст",
+			linkUrl: "URL",
+			addLink: "Додати посилання",
+			removeLink: "Видалити посилання",
+			moveUp: "Перемістити вгору",
+			onePerLine: "По одному на рядок.",
+			showPassword: "Показати або приховати пароль",
+			invalidNumber: "Введіть число",
+			copy: "Копіювати",
+			debugCopied: "Інформацію для налагодження скопійовано",
+			giscusImported: "Налаштування Giscus заповнено зі скрипту",
+		},
 		unavailableSetting: "⚠️ Ця функція недоступна в режимі {0}.",
 		pageFeatures: {
 			title: "Функції сторінки",
-			description: "Керування різними функціями експортованої сторінки."
 		},
 		baseFeatures:
 		{
@@ -241,7 +263,6 @@ export const language: i18n =
 		},
 		styleOptionsSection: {
 			title: "Параметри стилю",
-			description: "Налаштувати, які стилі включені в експорт"
 		},
 		makeOfflineCompatible: {
 			title: "Зробити сумісним офлайн",
@@ -257,7 +278,6 @@ export const language: i18n =
 		},
 		generalSettingsSection: {
 			title: "Загальні налаштування",
-			description: "Керування простими налаштуваннями, такими як favicon та метадані сайту",
 		},
 		favicon: {
 			title: "Зображення Favicon",
@@ -291,7 +311,6 @@ export const language: i18n =
 		},
 		exportSettingsSection: {
 			title: "Налаштування експорту",
-			description: "Керування більш технічними налаштуваннями експорту, такими як генерація посилань",
 		},
 		relativeHeaderLinks: {
 			title: "Використовувати відносні посилання заголовків",
@@ -307,7 +326,6 @@ export const language: i18n =
 		},
 		obsidianSettingsSection: {
 			title: "Налаштування Obsidian",
-			description: "Керування функціонуванням плагіна всередині Obsidian",
 		},
 		logLevel: {
 			title: "Рівень журналювання",
@@ -317,15 +335,24 @@ export const language: i18n =
 			title: "Властивість заголовка",
 			description: "Властивість для використання як заголовок документа",
 		},
+		rssDateProperty: {
+			title: "Властивість дати RSS",
+			description: "Властивість для використання як дата в RSS-стрічці. Нотатки без неї використовують час зміни.",
+		},
+		deleteOldFiles: {
+			title: "Видаляти старі файли",
+			description: "Після експорту видаляти файли попередніх експортів, які більше не є частиною сайту. Шрифти зберігаються.",
+		},
 		pageEncryption: {
 			title: "Шифрування сторінок",
-			description: "Налаштування для сторінок, захищених паролем.",
 			info_enablePageEncryption: "Увімкнути шифрування сторінок",
 			info_defaultEncryptionPassword: "Стандартний пароль шифрування",
 			info_masterEncryptionPassword: "Майстер-пароль для всіх зашифрованих сторінок (залиште порожнім, щоб вимкнути)",
 			info_encryptionPromptText: "Заголовок екрана розблокування",
 			info_encryptionDescriptionText: "Опис екрана розблокування",
 			info_enableGiscusOnEncryptedPages: "Увімкнути коментарі Giscus на зашифрованих сторінках",
+			desc_enablePageEncryption: "Нотатки з властивістю `locked: true` запитують пароль під час відкриття.",
+			desc_defaultEncryptionPassword: "Використовується для заблокованих нотаток без власної властивості `password`.",
 		},
 		lockScreen: {
 			title: "Цей вміст зашифровано",

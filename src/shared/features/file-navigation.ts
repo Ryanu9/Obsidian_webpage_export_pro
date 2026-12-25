@@ -14,7 +14,7 @@ export class FileNavigationOptions extends FetchedFeatureOptions
 	
 	info_showCustomIcons: FeatureSettingInfo = new FeatureSettingInfo(
 	{
-		show: true, 
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: i18n.settings.fileNavigation.info_showCustomIcons
 	});
 	info_showDefaultFolderIcons: FeatureSettingInfo = new FeatureSettingInfo(

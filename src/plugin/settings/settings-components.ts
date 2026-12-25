@@ -1,124 +1,186 @@
-import { getIcon, Modal, Setting, TextComponent } from "obsidian";
+import { ColorComponent, Modal, Setting, TextComponent, setIcon } from "obsidian";
 import { Settings, SettingsPage } from "./settings";
 import { Path } from "src/plugin/utils/path";
 import { FileDialogs } from "src/plugin/utils/file-dialogs";
-import { FeatureOptions, FeatureRelation, FeatureSettingInfo } from "src/shared/features/feature-options-base";
-import { ExportPipelineOptions } from "src/plugin/website/pipeline-options";
+import { FeatureOptions, FeatureSettingInfo } from "src/shared/features/feature-options-base";
 import { i18n } from "../translations/language";
 
-export function createDivider(container: HTMLElement) {
-	const hr = container.createEl("hr");
-	hr.style.marginTop = "20px";
-	hr.style.marginBottom = "20px";
-	hr.style.borderColor = "var(--interactive-accent)";
-	hr.style.opacity = "0.5";
+// #region Layout
+
+/** 一组设置：可选的小标题，加上装设置行的容器。结构和 Obsidian 自带设置页相同，新版 Obsidian 会显示成卡片 */
+export function createGroup(container: HTMLElement, name: string = "", desc: string = ""): HTMLElement {
+	const group = container.createDiv({ cls: "setting-group" });
+	if (name != "") createRow(group, name, desc).setHeading();
+	return group.createDiv({ cls: "setting-items" });
 }
 
-export function createToggle(container: HTMLElement, name: string, get: () => boolean, set: (value: boolean) => void, desc: string = ""): Setting {
+export function createRow(container: HTMLElement, name: string, desc: string = ""): Setting {
 	const setting = new Setting(container);
-	setting.setName(name)
+	if (name != "") setting.setName(name);
 	if (desc != "") setting.setDesc(desc);
-	setting.addToggle((toggle) => toggle
-		// @ts-ignore
-		.setValue(get())
-		.onChange(async (value) => {
-			// @ts-ignore
-			set(value);
-			await SettingsPage.saveSettings();
-		}));
 	return setting;
 }
 
-export function createText(container: HTMLElement, name: string, get: () => string, set: (value: string) => void, desc: string = "", validation?: (value: string) => string, placeholder: string = "", multiline: boolean = false, isColor: boolean = false): Setting {
-	const setting = new Setting(container);
-	const errorText = createError(container);
-	let textComponent: TextComponent | null = null;
+/** 控件需要整行宽度的设置行：说明在上，控件在下 */
+export function createWideRow(container: HTMLElement, name: string, desc: string = ""): Setting {
+	return createRow(container, name, desc).setClass("html-export-wide-row");
+}
 
-	const value = get();
-	if (value != "") errorText.setText(validation ? validation(value) : "");
+/** 错误提示显示在设置行的说明下面；没有名称和说明的行（如导出弹窗里的路径框）显示在行的下方。内容为空时不占位置 */
+function createError(setting: Setting): HTMLElement {
+	const hasInfo = setting.nameEl.textContent != "" || setting.descEl.textContent != "";
+	const error = createDiv({ cls: "html-export-setting-error" });
+	if (hasInfo) setting.infoEl.appendChild(error);
+	else setting.settingEl.after(error);
+	return error;
+}
 
-	setting.setName(name)
-	if (desc != "") setting.setDesc(desc);
-	
-	if (isColor) {
-		// 颜色选择器 - Obsidian 的 addColorPicker 回调接收 ColorComponent
-		setting.addColorPicker((color) => {
-			color.setValue(value || "#000000");
-			color.onChange(async (colorValue: any) => {
-				// colorValue 可能是字符串或 ColorComponent，根据 Obsidian API 应该是 hex 字符串
-				const hexColor = typeof colorValue === 'string' 
-					? (colorValue.startsWith('#') ? colorValue : `#${colorValue}`)
-					: (colorValue as any)?.value || value;
-				const error = validation ? validation(hexColor) : "";
-				if (error == "") {
-					set(hexColor);
-					await SettingsPage.saveSettings();
-					// 选取颜色后，同步刷新文本输入框中的值
-					if (textComponent) {
-						textComponent.setValue(hexColor);
-					}
-				}
-				errorText.setText(error);
-			});
-		});
+// #endregion
 
-		// 同时提供文本输入框以允许手动输入
-		setting.addText((text) => {
-			textComponent = text;
-			text.setPlaceholder(placeholder)
-				.setValue(value)
-				.onChange(async (textValue) => {
-					const error = validation ? validation(textValue) : "";
-					if (error == "") {
-						set(textValue);
-						await SettingsPage.saveSettings();
-						// 同步更新颜色选择器的值
-						const colorPicker = setting.settingEl.querySelector('input[type="color"]') as HTMLInputElement;
-						if (colorPicker && /^#[0-9A-Fa-f]{6}$/.test(textValue)) {
-							colorPicker.value = textValue;
-						}
-					}
-					errorText.setText(error);
-				});
-		});
-	} else if (multiline) {
-		setting.addTextArea((text) => {
-			text.inputEl.style.width = "100%";
-			text.inputEl.style.height = "120px";
-			text.setPlaceholder(placeholder)
-				.setValue(value)
-				.onChange(async (value) => {
-					const error = validation ? validation(value) : "";
-					if (error == "") {
-						set(value);
-						await SettingsPage.saveSettings();
-					}
+// #region Inputs
 
-					errorText.setText(error);
-				});
-		});
-	} else {
-		setting.addText((text) => text
-			.setPlaceholder(placeholder)
-			.setValue(value)
+export function createToggle(container: HTMLElement, name: string, get: () => boolean, set: (value: boolean) => void, desc: string = ""): Setting {
+	return createRow(container, name, desc).addToggle((toggle) => toggle
+		.setValue(get())
+		.onChange(async (value) => {
+			set(value);
+			await SettingsPage.saveSettings();
+		}));
+}
+
+export function createText(container: HTMLElement, name: string, get: () => string, set: (value: string) => void, desc: string = "", placeholder: string = ""): Setting {
+	return createRow(container, name, desc).addText((text) => text
+		.setPlaceholder(placeholder)
+		.setValue(get())
+		.onChange(async (value) => {
+			set(value);
+			await SettingsPage.saveSettings();
+		}));
+}
+
+export function createTextArea(container: HTMLElement, name: string, get: () => string, set: (value: string) => void, desc: string = "", placeholder: string = ""): Setting {
+	return createWideRow(container, name, desc).addTextArea((text) => text
+		.setPlaceholder(placeholder)
+		.setValue(get())
+		.onChange(async (value) => {
+			set(value);
+			await SettingsPage.saveSettings();
+		}));
+}
+
+/** 默认显示成圆点，点眼睛图标切换 */
+export function createPassword(container: HTMLElement, name: string, get: () => string, set: (value: string) => void, desc: string = ""): Setting {
+	const setting = createText(container, name, get, set, desc);
+	const inputEl = (setting.components[0] as TextComponent).inputEl;
+	inputEl.type = "password";
+
+	return setting.addExtraButton((button) => button
+		.setIcon("eye")
+		.setTooltip(i18n.settings.page.showPassword)
+		.onClick(() => {
+			const hidden = inputEl.type == "password";
+			inputEl.type = hidden ? "text" : "password";
+			button.setIcon(hidden ? "eye-off" : "eye");
+		}));
+}
+
+export function createNumber(container: HTMLElement, name: string, get: () => number, set: (value: number) => void, desc: string = ""): Setting {
+	const setting = createRow(container, name, desc);
+	const error = createError(setting);
+
+	return setting.addText((text) => {
+		text.inputEl.type = "number";
+		text.inputEl.step = "any";
+		text.setValue(get().toString())
 			.onChange(async (value) => {
-				const error = validation ? validation(value) : "";
-				if (error == "") {
-					set(value);
-					await SettingsPage.saveSettings();
-				}
+				const number = parseFloat(value);
+				error.setText(isNaN(number) ? i18n.settings.page.invalidNumber : "");
+				if (isNaN(number)) return;
+				set(number);
+				await SettingsPage.saveSettings();
+			});
 
-				errorText.setText(error);
-			}));
-	}
+		// 离开时如果没有填有效的数字，恢复成正在使用的值
+		text.inputEl.addEventListener("blur", () => {
+			if (!isNaN(parseFloat(text.getValue()))) return;
+			text.setValue(get().toString());
+			error.setText("");
+		});
+	});
+}
+
+/** 颜色选择器加文本框，两边互相同步。文本框可以留空或填任意 CSS 颜色 */
+export function createColor(container: HTMLElement, name: string, get: () => string, set: (value: string) => void, desc: string = "", placeholder: string = ""): Setting {
+	const setting = createRow(container, name, desc);
+	let picker: ColorComponent;
+	let textInput: TextComponent;
+
+	return setting
+		.addColorPicker((color) => {
+			picker = color;
+			color.setValue(get() || placeholder || "#000000");
+			color.onChange(async (value) => {
+				if (value == get()) return;
+				set(value);
+				textInput.setValue(value);
+				await SettingsPage.saveSettings();
+			});
+		})
+		.addText((text) => {
+			textInput = text;
+			text.setPlaceholder(placeholder)
+				.setValue(get())
+				.onChange(async (value) => {
+					set(value);
+					if (/^#[0-9a-f]{6}$/i.test(value)) picker.setValue(value);
+					await SettingsPage.saveSettings();
+				});
+		});
+}
+
+/** labels 是各个值的显示名称，没有的显示 options 里的键 */
+export function createDropdown<T extends string | number>(container: HTMLElement, name: string, get: () => T, set: (value: T) => void, options: Record<string, T>, desc: string = "", labels: Record<string, string> = {}): Setting {
+	return createRow(container, name, desc).addDropdown((dropdown) => {
+		for (const key in options) {
+			const value = options[key].toString();
+			dropdown.addOption(value, labels[value] ?? key);
+		}
+
+		dropdown.setValue(get().toString())
+			.onChange(async (value) => {
+				// 下拉框只给字符串，这里换回原来的类型
+				const option = Object.values(options).find((v) => v.toString() == value);
+				if (option === undefined) return;
+				set(option);
+				await SettingsPage.saveSettings();
+			});
+	});
+}
+
+export function createSlider(container: HTMLElement, name: string, get: () => number, set: (value: number) => void, desc: string = "", min: number = 0, max: number = 1, step: number = 0.01): Setting {
+	const setting = createRow(container, name, desc);
+	const attr = { min: min.toString(), max: max.toString(), step: step.toString() };
+	const slider = setting.controlEl.createEl("input", { type: "range", cls: "html-export-slider", attr });
+	const input = setting.controlEl.createEl("input", { type: "number", cls: "html-export-slider-value", attr });
+	slider.value = input.value = get().toString();
+
+	// 拖动时只更新数字，松手后才保存，避免每移动一格都写一次文件
+	slider.addEventListener("input", () => input.value = slider.value);
+	const save = async (value: number) => {
+		if (!isNaN(value)) set(Math.max(min, Math.min(max, value)));
+		slider.value = input.value = get().toString();
+		await SettingsPage.saveSettings();
+	};
+	slider.addEventListener("change", () => save(parseFloat(slider.value)));
+	input.addEventListener("change", () => save(parseFloat(input.value)));
 
 	return setting;
 }
 
 export function createVaultMarkdownPathInput(container: HTMLElement, name: string, get: () => string, set: (value: string) => void, desc: string = "", placeholder: string = ""): Setting {
-	const setting = new Setting(container);
-	const errorText = createError(container);
-	const suggestionList = container.createEl("datalist");
+	const setting = createRow(container, name, desc).setClass("html-export-path-row");
+	const errorText = createError(setting);
+	const suggestionList = setting.controlEl.createEl("datalist");
 	suggestionList.id = `vault-markdown-paths-${Date.now()}-${Math.random().toString(36).substring(2)}`;
 
 	const normalize = (value: string) => value.replaceAll("\\", "/").replace(/^\/+/, "").trim();
@@ -141,10 +203,7 @@ export function createVaultMarkdownPathInput(container: HTMLElement, name: strin
 	const value = normalize(get());
 	errorText.setText(validate(value));
 
-	setting.setName(name);
-	if (desc != "") setting.setDesc(desc);
-	setting.addText((text) => {
-		text.inputEl.style.width = "100%";
+	return setting.addText((text) => {
 		text.inputEl.setAttribute("list", suggestionList.id);
 		text.setPlaceholder(placeholder)
 			.setValue(value)
@@ -160,91 +219,6 @@ export function createVaultMarkdownPathInput(container: HTMLElement, name: strin
 
 		text.inputEl.addEventListener("focus", refreshSuggestions);
 	});
-
-	refreshSuggestions();
-	container.appendChild(errorText);
-	return setting;
-}
-
-export function createDropdown(container: HTMLElement, name: string, get: () => string, set: (value: string) => void, options: Record<string, string>, desc: string = ""): Setting {
-	// swap the record keys and values
-	const newOptions: Record<string, string> = {};
-	for (const key in options) {
-		newOptions[options[key]] = key;
-	}
-
-	const setting = new Setting(container);
-	setting.setName(name)
-	if (desc != "") setting.setDesc(desc);
-	setting.addDropdown((dropdown) => dropdown
-		.addOptions(newOptions)
-		.setValue(get())
-		.onChange(async (value) => {
-			set(value);
-			await SettingsPage.saveSettings();
-		}));
-	return setting;
-}
-
-export function createError(container: HTMLElement): HTMLElement {
-	const error = container.createDiv({ cls: 'setting-item-description' });
-	error.style.color = "var(--color-red)";
-	error.style.marginBottom = "0.75rem";
-	return error;
-}
-
-export function createSlider(container: HTMLElement, name: string, get: () => number, set: (value: number) => void, desc: string = "", min: number = 0, max: number = 1, step: number = 0.01): Setting {
-	const setting = new Setting(container);
-	setting.setName(name);
-	if (desc != "") setting.setDesc(desc);
-	
-	const sliderContainer = setting.controlEl.createDiv({ cls: "slider-container" });
-	sliderContainer.style.display = "flex";
-	sliderContainer.style.alignItems = "center";
-	sliderContainer.style.gap = "10px";
-	sliderContainer.style.width = "100%";
-	
-	const slider = sliderContainer.createEl("input", { type: "range", attr: { min: min.toString(), max: max.toString(), step: step.toString() } });
-	slider.style.flex = "1";
-	slider.value = get().toString();
-	
-	const input = sliderContainer.createEl("input", { type: "number", attr: { min: min.toString(), max: max.toString(), step: step.toString() } });
-	input.style.width = "80px";
-	input.value = get().toString();
-	
-	const updateValue = async (newValue: number) => {
-		const clampedValue = Math.max(min, Math.min(max, newValue));
-		set(clampedValue);
-		await SettingsPage.saveSettings();
-		slider.value = clampedValue.toString();
-		input.value = clampedValue.toString();
-	};
-	
-	slider.addEventListener("input", (e) => {
-		const target = e.target as HTMLInputElement;
-		const value = parseFloat(target.value);
-		updateValue(value);
-	});
-	
-	input.addEventListener("input", (e) => {
-		const target = e.target as HTMLInputElement;
-		const value = parseFloat(target.value);
-		if (!isNaN(value)) {
-			updateValue(value);
-		}
-	});
-	
-	input.addEventListener("change", (e) => {
-		const target = e.target as HTMLInputElement;
-		const value = parseFloat(target.value);
-		if (isNaN(value)) {
-			const currentValue = get();
-			input.value = currentValue.toString();
-			slider.value = currentValue.toString();
-		}
-	});
-	
-	return setting;
 }
 
 export function createFileInput(container: HTMLElement, get: () => string, set: (value: string) => void,
@@ -262,23 +236,17 @@ export function createFileInput(container: HTMLElement, get: () => string, set: 
 	const browseButton = options?.browseButton ?? true;
 	const onChanged = options?.onChanged;
 
-	const errorMessage = createError(container);
+	const fileInput = createRow(container, name, description).setClass("html-export-path-row");
+	if (name == "" && description == "") fileInput.infoEl.style.display = "none";
+
+	const errorMessage = createError(fileInput);
 	if (!getSafe().isEmpty) {
 		errorMessage.setText(validation(getSafe()).error);
 	}
 
-	let textInput: TextComponent | undefined = undefined;
-
-	const fileInput = new Setting(container);
-	if (name != "") fileInput.setName(name);
-	if (description != "") fileInput.setDesc(description);
-	if (name == "" && description == "") fileInput.infoEl.style.display = "none";
-
 	let textEl: TextComponent;
 	fileInput.addText((text) => {
 		textEl = text;
-		textInput = text;
-		text.inputEl.style.width = '100%';
 		text.setPlaceholder(placeholder)
 			.setValue(getSafe().path)
 			.onChange(async (value) => {
@@ -314,245 +282,157 @@ export function createFileInput(container: HTMLElement, get: () => string, set: 
 				if (valid.valid) {
 					setSafe(path.path);
 					await SettingsPage.saveSettings();
-					textInput?.setValue(path.path);
+					textEl.setValue(path.path);
 				}
 
 				if (onChanged) onChanged(path);
-				// textInput?.onChanged();
 			});
 		});
 	}
 
-	container.appendChild(errorMessage);
-
 	return { fileInput: fileInput, textInput: textEl!, browseButton: browseButtonEl };
 }
 
-export function createSection(container: HTMLElement, name: string, desc: string): HTMLElement {
-	return createSectionGetSettings(container, name, desc).section
+/** 可以增删和排序的链接列表，直接修改传入的数组 */
+function createLinkList(container: HTMLElement, name: string, desc: string, links: { text: string, url: string }[]): Setting {
+	const lang = i18n.settings.page;
+	const setting = createWideRow(container, name, desc);
+	const listEl = setting.controlEl;
+
+	const addInput = (row: HTMLElement, link: { text: string, url: string }, key: "text" | "url", label: string) => {
+		const input = row.createEl("input", { type: "text", cls: `html-export-link-${key}`, placeholder: label, attr: { "aria-label": label } });
+		input.value = link[key] ?? "";
+		input.addEventListener("input", async () => {
+			link[key] = input.value;
+			await SettingsPage.saveSettings();
+		});
+		return input;
+	};
+
+	const addIcon = (row: HTMLElement, icon: string, label: string, onClick: () => void) => {
+		const button = row.createDiv({ cls: "clickable-icon", attr: { "aria-label": label } });
+		setIcon(button, icon);
+		button.addEventListener("click", async () => {
+			onClick();
+			render();
+			await SettingsPage.saveSettings();
+		});
+		return button;
+	};
+
+	const render = () => {
+		listEl.empty();
+		links.forEach((link, i) => {
+			const row = listEl.createDiv({ cls: "html-export-link-row" });
+			addInput(row, link, "text", lang.linkText);
+			addInput(row, link, "url", lang.linkUrl);
+			addIcon(row, "arrow-up", lang.moveUp, () => links.splice(i - 1, 2, link, links[i - 1])).toggleClass("is-hidden", i == 0);
+			addIcon(row, "trash-2", lang.removeLink, () => links.splice(i, 1));
+		});
+
+		listEl.createEl("button", { text: lang.addLink }).addEventListener("click", async () => {
+			links.push({ text: "", url: "" });
+			render();
+			listEl.querySelector<HTMLInputElement>(".html-export-link-row:last-of-type input")?.focus();
+			await SettingsPage.saveSettings();
+		});
+	};
+
+	render();
+	return setting;
 }
 
-export function createSectionGetSettings(container: HTMLElement, name: string, desc: string): { section: HTMLElement, sectionSetting: Setting } {
-	const section = container.createEl('details');
-	section.classList.add('settings-section');
-	const summary = section.createEl('summary');
-	summary.prepend(getIcon("chevron-right") as SVGElement);
+// #endregion
 
+// #region Features
 
-	const setting = new Setting(summary)
-		.setName(name)
-		.setDesc(desc)
-		.setHeading()
-
-	return { section: section, sectionSetting: setting }
+function getOptionInfo(options: any, key: string): FeatureSettingInfo | undefined {
+	const info: FeatureSettingInfo | undefined = options["info_" + key];
+	return info && info.show !== false ? info : undefined;
 }
 
-export function generateSettingsFromObject(obj: any, container: HTMLElement) {
-	for (const key in obj) {
-		const value = obj[key];
-		const type = typeof value;
-		const settinginfo: FeatureSettingInfo = obj["info_" + key];
+function getOptionName(key: string, info: FeatureSettingInfo): string {
+	const name = info.name || i18n.settings.optionNames?.[key];
+	if (name) return name;
 
-		if (!settinginfo) {
-			continue;
-		}
+	// convert name from camel case to sentence case
+	const words = key.replace(/([A-Z][a-z0-9])/gm, " $1").toLowerCase();
+	return words.charAt(0).toUpperCase() + words.substring(1);
+}
 
-		if (settinginfo.show === false) continue;
+/** 功能弹窗里所有选项的名称和说明，用于在设置页里搜索 */
+function getOptionsText(options: any): string {
+	return Object.keys(options)
+		.map((key) => ({ key, info: getOptionInfo(options, key) }))
+		.map(({ key, info }) => info ? `${getOptionName(key, info)} ${info.description ?? ""}` : "")
+		.join(" ");
+}
 
-		let description = settinginfo.description || "";
+function createOption(container: HTMLElement, options: any, key: string, info: FeatureSettingInfo) {
+	const name = getOptionName(key, info);
+	const desc = info.description || "";
+	const value = options[key];
+	const get = () => options[key];
+	const set = (v: any) => options[key] = v;
 
-		let name = settinginfo.name;
-		if (!name || name == "") {
-			name = key;
-			// convert name from camel case to sentence case
-			name = name.replace(/([A-Z][a-z0-9])/gm, " $1").toLowerCase();
-			name = name.charAt(0).toUpperCase() + name.substring(1)
-		}
-
-		if (settinginfo.dropdownOptions) {
-			createDropdown(container, name, () => value, (v) => obj[key] = v, settinginfo.dropdownOptions, description);
-			continue;
-		}
-
-		if (settinginfo.vaultMarkdownPath) {
-			createVaultMarkdownPathInput(container, name, () => value, (v) => obj[key] = v, description, settinginfo.placeholder);
-			continue;
-		}
-
-		if (settinginfo.fileInputOptions) {
-			createFileInput(container, () => value, (v: string) => obj[key] = v,
-				{
-					name: name,
-					description: description,
-					placeholder: settinginfo.placeholder,
-					defaultPath: new Path(settinginfo.fileInputOptions.defaultPath ?? Path.vaultPath.path),
-					makeRelativeToVault: settinginfo.fileInputOptions?.makeRelativeToVault,
-					pickFolder: settinginfo.fileInputOptions?.pickFolder,
-					validation: (path: Path) => { return settinginfo.fileInputOptions?.validation ? (settinginfo.fileInputOptions?.validation(path.path) ?? { valid: true, isEmpty: false, error: "" }) : { valid: true, isEmpty: false, error: "" } },
-					browseButton: settinginfo.fileInputOptions?.browseButton,
-					onChanged: (path: Path) => { if (settinginfo.fileInputOptions?.onChanged) settinginfo.fileInputOptions?.onChanged(path.path) }
-				});
-
-			continue;
-		}
-
-		if (Array.isArray(value)) {
-			const isFooterLinkItem =
-				key === 'links' ||
-				(value.length > 0 && typeof value[0] === 'object' && 'text' in value[0] && 'url' in value[0]);
-			
-			if (isFooterLinkItem) {
-				const titleSetting = new Setting(container);
-				titleSetting.setName(name);
-				titleSetting.setDesc(description);
-				
-
-				const linksContainer = container.createEl('div');
-				linksContainer.setAttribute('data-links-container', 'true');
-				
-				const renderLinks = () => {
-					linksContainer.empty();
-					
-					for (let i = 0; i < obj[key].length; i++) {
-						const linkItem = obj[key][i] as any;
-						const itemSetting = new Setting(linksContainer);
-						itemSetting.setName("");
-						
-						itemSetting.addText((text) => {
-							text.setPlaceholder("标题")
-								.setValue(linkItem.text || "");
-							text.inputEl.style.width = "150px";
-							text.onChange(async (v: string) => {
-								linkItem.text = v;
-								await SettingsPage.saveSettings();
-							});
-						});
-						
-						// 链接输入框
-						itemSetting.addText((text) => {
-							text.setPlaceholder("链接")
-								.setValue(linkItem.url || "");
-							text.inputEl.style.width = "calc(100% - 200px)";
-							text.onChange(async (v: string) => {
-								linkItem.url = v;
-								await SettingsPage.saveSettings();
-							});
-						});
-						
-						// 删除按钮
-						itemSetting.addExtraButton(button => button
-							.setIcon("trash-2")
-							.setTooltip("删除链接")
-							.onClick(() => {
-								obj[key].splice(i, 1);
-								SettingsPage.saveSettings();
-								renderLinks();
-							}));
-					}
-					
-					// 在最后一行显示增加按钮（假设这行没有标题）
-					const addButtonSetting = new Setting(linksContainer);
-					addButtonSetting.setName("");
-					addButtonSetting.addButton(button => button
-						.setButtonText("添加链接")
-						.setCta()
-						.onClick(() => {
-							obj[key].push({ text: "", url: "" });
-							SettingsPage.saveSettings();
-							// 只重新渲染链接部分
-							renderLinks();
-						}));
-				};
-				
-				// 初始渲染
-				renderLinks();
-			} else {
-				// 其他类型：使用可折叠的 section
-				const { section, sectionSetting } = createSectionGetSettings(container, name, description + " (Array with length: " + value.length + ")");
-
-				for (let i = 0; i < value.length; i++) {
-					const type = typeof value[i];
-					name = "Element " + (i + 1);
-					description = "";
-					switch (type) {
-						case "boolean":
-							createToggle(section, name, () => value[i], (v) => obj[key][i] = v, description);
-							break;
-						case "string":
-							createText(section, name, () => value[i], (v) => obj[key][i] = v, description);
-							break;
-						case "number":
-							createText(section, name, () => value[i].toString(), (v) => obj[key][i] = parseFloat(v), description);
-							break;
-						case "object":
-							const itemSection = createSection(section, name, description);
-							generateSettingsFromObject(value[i], itemSection);
-							break;
-					}
-				}
-
-				// 其他类型：在 sectionSetting 上添加增加和删除按钮
-				sectionSetting.addExtraButton(button => button
-					.setIcon("plus")
-					.setTooltip("Add element")
-					.onClick(() => {
-						setTimeout(() => section.setAttribute("open", "open"), 0);
-						const prevItem = obj[key].length > 0 ? obj[key][obj[key].length - 1] : {};
-						const copy = SettingsPage.deepCopy(prevItem);
-						obj[key].push(copy);
-						SettingsPage.saveSettings();
-						container.empty();
-						generateSettingsFromObject(obj, container);
-					}));
-
-				sectionSetting.addExtraButton(button => button
-					.setIcon("minus")
-					.setTooltip("Remove element")
-					.onClick(() => {
-						setTimeout(() => section.setAttribute("open", "open"), 0);
-						if (obj[key].length <= 1)
-							return;
-
-						obj[key].pop();
-						section.children[section.children.length - 1].remove();
-						SettingsPage.saveSettings();
-
-						const descArr = sectionSetting.descEl.innerText.split("(");
-						descArr[descArr.length - 1] = "Array with length: " + obj[key].length + ")";
-						sectionSetting.descEl.innerText = descArr.join("(");
-					}));
-			}
-
-
-			continue;
-		}
-
-		switch (type) {
-			case "boolean":
-				createToggle(container, name, () => value, (v) => obj[key] = v, description);
-				break;
-			case "string":
-				createText(container, name, () => value, (v) => obj[key] = v, description, undefined, settinginfo.placeholder, settinginfo.multiline ?? false, settinginfo.isColor ?? false);
-				break;
-			case "number":
-				createText(container, name, () => value.toString(), (v) => obj[key] = parseFloat(v), description);
-				break;
-			case "object":
-				generateSettingsFromObject(value, createSection(container, name, description));
-				break;
-		}
+	if (info.dropdownOptions) {
+		createDropdown(container, name, get, set, info.dropdownOptions, desc, i18n.settings.optionValues?.[key]);
+	} else if (info.vaultMarkdownPath) {
+		createVaultMarkdownPathInput(container, name, get, set, desc, info.placeholder);
+	} else if (info.fileInputOptions) {
+		const { defaultPath, makeRelativeToVault, pickFolder, validation, browseButton, onChanged } = info.fileInputOptions;
+		createFileInput(container, get, set, {
+			name: name,
+			description: desc,
+			placeholder: info.placeholder,
+			defaultPath: new Path(defaultPath ?? Path.vaultPath.path),
+			makeRelativeToVault: makeRelativeToVault,
+			pickFolder: pickFolder,
+			validation: validation && ((path: Path) => validation(path.path)),
+			browseButton: browseButton,
+			onChanged: (path: Path) => onChanged?.(path.path),
+		});
+	} else if (key == "links") {
+		createLinkList(container, name, desc, value);
+	} else if (Array.isArray(value)) {
+		createTextArea(container, name,
+			() => get().join("\n"),
+			(v) => set(v.split("\n").map((line) => line.trim()).filter((line) => line != "")),
+			`${desc} ${i18n.settings.page.onePerLine}`.trim());
+	} else if (info.isColor) {
+		createColor(container, name, get, set, desc, info.placeholder);
+	} else if (info.multiline) {
+		createTextArea(container, name, get, set, desc, info.placeholder);
+	} else if (typeof value == "boolean") {
+		createToggle(container, name, get, set, desc);
+	} else if (typeof value == "number") {
+		createNumber(container, name, get, set, desc);
+	} else if (typeof value == "string") {
+		createText(container, name, get, set, desc, info.placeholder);
 	}
 }
 
-export function createFeatureSetting(container: HTMLElement, name: string, feature: FeatureOptions, desc: string, addSettings?: (container: HTMLElement) => void) {
-	let setting = new Setting(container).setName(name).setDesc(desc);
+/** 按 info_ 开头的说明，为对象里的每个选项生成一行设置 */
+export function generateSettingsFromObject(options: any, container: HTMLElement) {
+	for (const key in options) {
+		const info = getOptionInfo(options, key);
+		// 位置单独放在弹窗底部，见 createFeatureSetting
+		if (info && key != "featurePlacement") createOption(container, options, key, info);
+	}
+}
 
+/** 一个功能：开关，加上打开选项弹窗的齿轮按钮。renderOptions 用来自己生成弹窗内容，不填就逐个列出功能的选项 */
+export function createFeatureSetting(container: HTMLElement, name: string, feature: FeatureOptions, desc: string, renderOptions?: (items: HTMLElement) => void) {
+	const setting = createRow(container, name, desc);
+	setSearchText(setting, getOptionsText(feature));
+
+	const unavailable = feature.unavailable ? i18n.settings.unavailableSetting.format(Settings.exportPreset) : "";
 	setting.setDisabled(feature.unavailable);
-	setting.setTooltip(feature.unavailable ? i18n.settings.unavailableSetting.format(Settings.exportPreset) : "", { delay: 0 });
+	setting.setTooltip(unavailable, { delay: 0 });
 
 	if (!feature.alwaysEnabled) {
 		setting.addToggle(toggle => {
-			toggle.setTooltip(feature.unavailable ? i18n.settings.unavailableSetting.format(Settings.exportPreset) : "", { delay: 0 });
+			toggle.setTooltip(unavailable, { delay: 0 });
 			toggle.setDisabled(feature.unavailable);
 			toggle.setValue(feature.enabled)
 			toggle.onChange((value) => {
@@ -567,23 +447,77 @@ export function createFeatureSetting(container: HTMLElement, name: string, featu
 		button.setIcon("settings");
 
 		if (feature.hideSettingsButton) {
-			// Make the button invisible and non-interactive but still take up space
-			button.extraSettingsEl.style.opacity = "0";
-			button.extraSettingsEl.style.pointerEvents = "none";
-			button.extraSettingsEl.style.cursor = "default";
+			button.extraSettingsEl.addClass("is-hidden");
+			return;
 		}
-		else {
-			button.setTooltip(feature.unavailable ? i18n.settings.unavailableSetting.format(Settings.exportPreset) : "", { delay: 0 });
-			button.setDisabled(feature.unavailable);
-			button.onClick(() => {
-				// create a modal with all the feature's properties as settings
-				let modal = new Modal(app);
-				let contentEl = modal.contentEl;
-				modal.open()
-				modal.setTitle(name);
-				generateSettingsFromObject(feature, contentEl);
-				if (addSettings) addSettings(contentEl);
-			})
-		}
+
+		button.setTooltip(unavailable, { delay: 0 });
+		button.setDisabled(feature.unavailable);
+		button.onClick(() => {
+			// create a modal with all the feature's properties as settings
+			const modal = new Modal(app);
+			modal.contentEl.addClass("webpage-html-settings");
+			modal.open();
+			modal.setTitle(name);
+
+			const items = createGroup(modal.contentEl);
+			if (renderOptions) renderOptions(items);
+			else generateSettingsFromObject(feature, items);
+
+			const placement = getOptionInfo(feature, "featurePlacement");
+			if (placement) {
+				const details = modal.contentEl.createEl("details", { cls: "html-export-placement" });
+				details.createEl("summary", { text: i18n.settings.page.placementGroup });
+				if (placement.description) details.createDiv({ cls: "setting-item-description", text: placement.description });
+				generateSettingsFromObject((feature as any).featurePlacement, createGroup(details));
+				details.open = items.childElementCount == 0;
+			}
+		});
 	});
 }
+
+// #endregion
+
+// #region Search
+
+const searchTexts = new WeakMap<HTMLElement, string>();
+
+/** 设置行里看不到、但也应该能搜到的文字 */
+export function setSearchText(setting: Setting, text: string) {
+	searchTexts.set(setting.settingEl, text);
+}
+
+/** 只显示含有全部关键词的设置行，隐藏没有结果的分组和面板。返回是否有结果 */
+export function filterSettings(panels: HTMLElement[], query: string): boolean {
+	const words = query.toLowerCase().split(/\s+/).filter((word) => word != "");
+	let anyVisible = false;
+
+	for (const panel of panels) {
+		const panelTitle = panel.querySelector(".html-export-panel-title")?.textContent ?? "";
+		let panelVisible = false;
+
+		for (const group of Array.from(panel.querySelectorAll<HTMLElement>(".setting-group"))) {
+			const heading = group.querySelector(".setting-item-heading")?.textContent ?? "";
+			let groupVisible = false;
+
+			for (const row of Array.from(group.querySelectorAll<HTMLElement>(".setting-items > .setting-item"))) {
+				const text = [panelTitle, heading, row.textContent, searchTexts.get(row)].join(" ").toLowerCase();
+				const visible = words.every((word) => text.includes(word));
+				row.toggle(visible);
+				// Obsidian 用这个类去掉分组里第一行上方的分隔线
+				row.toggleClass("mod-first", visible && !groupVisible);
+				groupVisible ||= visible;
+			}
+
+			group.toggle(groupVisible);
+			panelVisible ||= groupVisible;
+		}
+
+		panel.toggle(panelVisible);
+		anyVisible ||= panelVisible;
+	}
+
+	return anyVisible;
+}
+
+// #endregion

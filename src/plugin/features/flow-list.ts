@@ -5,7 +5,6 @@ export class FlowList implements FeatureGenerator
 {
 	containerEl: HTMLElement;
 	flowListEl: HTMLElement;
-	checkedList: string[] = [];
 
 	async generate(container?: HTMLElement): Promise<HTMLElement>
 	{
@@ -14,27 +13,14 @@ export class FlowList implements FeatureGenerator
 		return this.flowListEl;
 	}
 
-	addItem(name: string, key: string, value: boolean, onChange: (value: boolean) => void): HTMLElement {
+	addItem(name: string, value: boolean, onChange: (value: boolean) => void): HTMLElement {
 		const item = this.flowListEl.createDiv({ cls: 'flow-item' });
 		const checkbox = item.createEl('input', { type: 'checkbox' });
 		checkbox.checked = value;
-		if (checkbox.checked) this.checkedList.push(key)
 
 		item.addEventListener('click', (evt) => 
 		{
-			if (!checkbox.checked) 
-			{
-				checkbox.checked = true;
-				if (!this.checkedList.includes(key))
-					this.checkedList.push(key)
-			}
-			else 
-			{
-				checkbox.checked = false;
-				if (this.checkedList.includes(key))
-					this.checkedList.remove(key)
-			}
-
+			checkbox.checked = !checkbox.checked;
 			onChange(checkbox.checked);
 		});
 

@@ -81,13 +81,35 @@ export const language: i18n =
 	},
 	settings:
 	{
-		title: "Configurações de Exportação HTML",
 		support: "Apoie o desenvolvimento contínuo deste plugin (Parte do patrocínio será dada ao autor original).",
 		debug: "Copiar informações de debug para a área de transferência",
+		page: {
+			searchPlaceholder: "Pesquisar configurações...",
+			noResults: "Nenhuma configuração encontrada.",
+			layoutGroup: "Layout e navegação",
+			contentGroup: "Conteúdo da página",
+			homeAndFooterGroup: "Página inicial e rodapé",
+			otherGroup: "Outros",
+			passwordGroup: "Senhas",
+			lockScreenGroup: "Tela de desbloqueio",
+			linksAndFilesGroup: "Links e arquivos",
+			propertiesGroup: "Propriedades das notas",
+			placementGroup: "Posição na página (avançado)",
+			linkText: "Texto",
+			linkUrl: "URL",
+			addLink: "Adicionar link",
+			removeLink: "Remover link",
+			moveUp: "Mover para cima",
+			onePerLine: "Um por linha.",
+			showPassword: "Mostrar ou ocultar senha",
+			invalidNumber: "Digite um número",
+			copy: "Copiar",
+			debugCopied: "Informações de depuração copiadas para a área de transferência",
+			giscusImported: "Configurações do Giscus preenchidas a partir do script",
+		},
 		unavailableSetting: "⚠️ Este recurso não está disponível no modo {0}.",
 		pageFeatures: {
 			title: "Recursos da Página",
-			description: "Controle diversos recursos da página exportada."
 		},
 		baseFeatures:
 		{
@@ -242,7 +264,6 @@ export const language: i18n =
 		},
 		styleOptionsSection: {
 			title: "Opções de Estilo",
-			description: "Configure quais estilos serão incluídos na exportação"
 		},
 		makeOfflineCompatible: {
 			title: "Tornar Compatível com Modo Offline",
@@ -258,7 +279,6 @@ export const language: i18n =
 		},
 		generalSettingsSection: {
 			title: "Configurações Gerais",
-			description: "Controle configurações simples como favicon e metadados do site",
 		},
 		favicon: {
 			title: "Imagem do Favicon",
@@ -292,7 +312,6 @@ export const language: i18n =
 		},
 		exportSettingsSection: {
 			title: "Configurações de Exportação",
-			description: "Configurações técnicas como controle de geração de links",
 		},
 		relativeHeaderLinks: {
 			title: "Usar Links Relativos para Cabeçalhos",
@@ -308,7 +327,6 @@ export const language: i18n =
 		},
 		obsidianSettingsSection: {
 			title: "Configurações do Obsidian",
-			description: "Controla o funcionamento do plugin dentro do Obsidian",
 		},
 		logLevel: {
 			title: "Nível de Log",
@@ -318,15 +336,24 @@ export const language: i18n =
 			title: "Propriedade de Título",
 			description: "Propriedade a ser usada como título do documento",
 		},
+		rssDateProperty: {
+			title: "Propriedade de Data do RSS",
+			description: "Propriedade a ser usada como data no feed RSS. Notas sem ela usam a data de modificação.",
+		},
+		deleteOldFiles: {
+			title: "Excluir Arquivos Antigos",
+			description: "Após uma exportação, exclui arquivos de exportações anteriores que não fazem mais parte do site. As fontes são mantidas.",
+		},
 		pageEncryption: {
 			title: "Criptografia de Página",
-			description: "Configurações para páginas protegidas por senha.",
 			info_enablePageEncryption: "Ativar criptografia de página",
 			info_defaultEncryptionPassword: "Senha de criptografia padrão",
 			info_masterEncryptionPassword: "Senha mestra para todas as páginas criptografadas (deixe vazio para desativar)",
 			info_encryptionPromptText: "Título da tela de desbloqueio",
 			info_encryptionDescriptionText: "Descrição da tela de desbloqueio",
 			info_enableGiscusOnEncryptedPages: "Ativar comentários do Giscus em páginas criptografadas",
+			desc_enablePageEncryption: "Notas com a propriedade `locked: true` pedem uma senha ao serem abertas.",
+			desc_defaultEncryptionPassword: "Usada por notas bloqueadas que não têm sua própria propriedade `password`.",
 		},
 		lockScreen: {
 			title: "Este conteúdo está criptografado",

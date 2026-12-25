@@ -31,11 +31,11 @@ export class GraphViewOptions extends InsertedFeatureOptionsWithTitle {
 		description: i18n.settings.graphView.info_showAttachments,
 	});
 	info_allowGlobalGraph = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: i18n.settings.graphView.info_allowGlobalGraph,
 	});
 	info_allowExpand = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: i18n.settings.graphView.info_allowExpand,
 	});
 	info_attractionForce = new FeatureSettingInfo({
@@ -55,23 +55,23 @@ export class GraphViewOptions extends InsertedFeatureOptionsWithTitle {
 		description: i18n.settings.graphView.info_centralForce,
 	});
 	info_edgePruning = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: i18n.settings.graphView.info_edgePruning,
 	});
 	info_minNodeRadius = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: i18n.settings.graphView.info_minNodeRadius,
 	});
 	info_maxNodeRadius = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: i18n.settings.graphView.info_maxNodeRadius,
 	});
 	info_collisionRadius = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: "Minimum distance between nodes to prevent overlap",
 	});
 	info_collisionStrength = new FeatureSettingInfo({
-		show: true,
+		show: false, // 没有代码读取这个选项，改了不起作用
 		description: "Strength of collision avoidance between nodes",
 	});
 

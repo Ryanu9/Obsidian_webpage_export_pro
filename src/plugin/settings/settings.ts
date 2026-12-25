@@ -1,13 +1,13 @@
-import { Modal, Notice, Plugin, PluginSettingTab, Setting, TAbstractFile, TFile, TFolder, getIcon } from 'obsidian';
+import { Notice, Plugin, PluginSettingTab, SearchComponent, TAbstractFile, TFile, TFolder } from 'obsidian';
 import { Path } from 'src/plugin/utils/path';
 import pluginStylesBlacklist from 'src/assets/third-party-styles-blacklist.txt';
 import { ExportLog } from 'src/plugin/render-api/render-api';
-import { createDivider, createDropdown, createFeatureSetting, createFileInput, createSection, createSlider, createText, createToggle, generateSettingsFromObject } from './settings-components';
+import { createDropdown, createFeatureSetting, createFileInput, createGroup, createPassword, createRow, createSlider, createText, createToggle, createWideRow, filterSettings, generateSettingsFromObject } from './settings-components';
 import { ExportPipelineOptions } from "src/plugin/website/pipeline-options.js";
 import { FlowList } from 'src/plugin/features/flow-list';
 import { i18n } from '../translations/language';
-import { error } from 'console';
 import { EmojiStyle } from 'src/shared/website-data';
+import { GiscusInputPosition, GiscusLoading, GiscusMapping, GiscusOptions } from 'src/shared/features/giscus';
 import supportedStyleIds from "src/assets/plugin-style-ids.json";
 import { SupportedPluginStyles } from '../asset-loaders/supported-plugin-styles';
 import postcss from 'postcss';
@@ -185,157 +185,156 @@ export class Settings {
 
 // #endregion
 
+/** 从 giscus 网站生成的脚本里读出设置。脚本里没有仓库信息时不做改动，返回 false */
+function importGiscusScript(giscus: GiscusOptions, script: string): boolean {
+	const read = (name: string) => script.match(new RegExp(`data-${name}=["']([^"']+)["']`))?.[1];
+	if (!read("repo") && !read("repo-id")) return false;
+
+	giscus.repo = read("repo") ?? giscus.repo;
+	giscus.repoId = read("repo-id") ?? giscus.repoId;
+	giscus.category = read("category") ?? giscus.category;
+	giscus.categoryId = read("category-id") ?? giscus.categoryId;
+	giscus.mapping = (read("mapping") as GiscusMapping) ?? giscus.mapping;
+	giscus.strict = read("strict") ? read("strict") == "1" : giscus.strict;
+	giscus.reactionsEnabled = read("reactions-enabled") ? read("reactions-enabled") == "1" : giscus.reactionsEnabled;
+	giscus.emitMetadata = read("emit-metadata") ? read("emit-metadata") == "1" : giscus.emitMetadata;
+	giscus.inputPosition = (read("input-position") as GiscusInputPosition) ?? giscus.inputPosition;
+	giscus.theme = read("theme") ?? giscus.theme;
+	giscus.lang = read("lang") ?? giscus.lang;
+	giscus.loading = (read("loading") as GiscusLoading) ?? giscus.loading;
+	return true;
+}
+
 export class SettingsPage extends PluginSettingTab {
 
 	display() {
 		const { containerEl: container } = this;
-
 		const lang = i18n.settings;
 
-		// #region Settings Header
-
 		container.empty();
-		container.classList.add('webpage-html-settings');
+		container.addClass("webpage-html-settings");
 
-		const header = container.createEl('h2', { text: lang.title });
-		header.style.display = 'block';
-		header.style.marginBottom = '15px';
+		const search = new SearchComponent(container.createDiv({ cls: "html-export-search" }));
+		search.setPlaceholder(lang.page.searchPlaceholder);
+		const tabBar = container.createDiv({ cls: "html-export-tabs", attr: { role: "tablist" } });
 
-		const supportContainer = container.createDiv();
-		supportContainer.style.marginBottom = '15px';
-		const supportLink = container.createEl('a');
-		supportLink.href = `https://www.buymeacoffee.com/c1trus`;
-		supportLink.target = "_blank";
-		supportLink.innerHTML = `<img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" >`;
-		const supportHeader = container.createDiv({ text: lang.support, cls: "setting-item-description" });
-		supportHeader.style.display = 'block';
-
-		supportContainer.style.display = 'grid';
-		supportContainer.style.gridTemplateColumns = "0.5fr 0.5fr";
-		supportContainer.style.gridTemplateRows = "60px 20px";
-		supportContainer.appendChild(supportLink);
-
-		// debug info button
-		const debugInfoButton = container.createEl('button');
-		const bugIcon = getIcon('bug');
-		if (bugIcon) debugInfoButton.appendChild(bugIcon);
-		debugInfoButton.style.height = '100%';
-		debugInfoButton.style.aspectRatio = '1/1';
-		debugInfoButton.style.justifySelf = 'end';
-		const debugHeader = container.createDiv({ text: lang.debug, cls: "setting-item-description" });
-		debugHeader.style.display = 'block';
-		debugHeader.style.justifySelf = 'end';
-		debugInfoButton.addEventListener('click', () => {
-			navigator.clipboard.writeText(ExportLog.getDebugInfo());
-			new Notice("Debug info copied to clipboard!");
+		const tabs = [
+			{ title: lang.pageFeatures.title, render: this.renderPageFeatures },
+			{ title: lang.generalSettingsSection.title, render: this.renderGeneralSettings },
+			{ title: lang.styleOptionsSection.title, render: this.renderStyleSettings },
+			{ title: lang.pageEncryption.title, render: this.renderEncryptionSettings },
+			{ title: lang.exportSettingsSection.title, render: this.renderExportSettings },
+		].map(({ title, render }) => {
+			const button = tabBar.createEl("button", { cls: "html-export-tab", text: title, attr: { role: "tab" } });
+			const panel = container.createDiv({ cls: "html-export-panel", attr: { role: "tabpanel" } });
+			panel.createDiv({ cls: "html-export-panel-title", text: title });
+			render.call(this, panel);
+			return { button, panel };
 		});
-		supportContainer.appendChild(debugInfoButton);
-		supportContainer.appendChild(supportHeader);
-		supportContainer.appendChild(debugHeader);
+		const panels = tabs.map(({ panel }) => panel);
 
-		// #endregion
+		const noResults = container.createDiv({ cls: "html-export-no-results", text: lang.page.noResults });
+		noResults.hide();
 
-		// #region Page Features
+		// 平时只显示当前标签页；搜索时显示所有标签页里匹配的设置
+		const update = () => {
+			const searching = search.getValue().trim() != "";
+			const found = filterSettings(panels, search.getValue());
+			noResults.toggle(!found);
+			container.toggleClass("is-searching", searching);
 
-		createDivider(container);
+			tabs.forEach(({ button, panel }, i) => {
+				const active = !searching && i == SettingsPage.activeTab;
+				button.toggleClass("is-active", active);
+				button.setAttribute("aria-selected", active.toString());
+				if (!searching) panel.toggle(active);
+			});
+		};
 
-		let section = createSection(container, lang.pageFeatures.title, lang.pageFeatures.description);
+		tabs.forEach(({ button }, i) => button.addEventListener("click", () => {
+			SettingsPage.activeTab = i;
+			search.setValue("");
+			update();
+		}));
+		search.onChange(update);
+		update();
 
-		createFeatureSetting(section, lang.document.title, Settings.exportOptions.documentOptions, lang.document.description,
-			(container) => {
-				createToggle(container, lang.addPageIcon.title,
-					() => Settings.exportOptions.addPageIcon,
-					(value) => Settings.exportOptions.addPageIcon = value,
-					lang.addPageIcon.description);
-			}
-		);
+		const support = createGroup(container.createDiv({ cls: "html-export-support" }));
+		createRow(support, "", lang.support).addButton((button) => button
+			.setButtonText("Buy me a coffee")
+			.onClick(() => window.open("https://www.buymeacoffee.com/c1trus")));
+	}
 
+	private renderPageFeatures(panel: HTMLElement) {
+		const lang = i18n.settings;
+		const options = Settings.exportOptions;
 
-		createFeatureSetting(section, lang.sidebars.title, Settings.exportOptions.sidebarOptions, lang.sidebars.description);
-		createFeatureSetting(section, lang.fileNavigation.title, Settings.exportOptions.fileNavigationOptions, lang.fileNavigation.description);
-		createFeatureSetting(section, lang.outline.title, Settings.exportOptions.outlineOptions, lang.outline.description);
-		createFeatureSetting(section, lang.graphView.title, Settings.exportOptions.graphViewOptions, lang.graphView.description);
-		createFeatureSetting(section, lang.search.title, Settings.exportOptions.searchOptions, lang.search.description);
-		createFeatureSetting(section, lang.linkPreview.title, Settings.exportOptions.linkPreviewOptions, lang.linkPreview.description);
-		createFeatureSetting(section, lang.themeToggle.title, Settings.exportOptions.themeToggleOptions, lang.themeToggle.description);
-		createFeatureSetting(section, lang.customHead.title, Settings.exportOptions.customHeadOptions, lang.customHead.description);
-		createFeatureSetting(section, lang.backlinks.title, Settings.exportOptions.backlinkOptions, lang.backlinks.description);
-		createFeatureSetting(section, lang.tags.title, Settings.exportOptions.tagOptions, lang.tags.description);
-		createFeatureSetting(section, lang.aliases.title, Settings.exportOptions.aliasOptions, lang.aliases.description);
-		createFeatureSetting(section, lang.navbar.title, Settings.exportOptions.navbarOptions, lang.navbar.description);
-		createFeatureSetting(section, lang.footerLinks.title, Settings.exportOptions.footerLinksOptions, lang.footerLinks.description);
-		createFeatureSetting(section, lang.copyright.title, Settings.exportOptions.copyrightOptions, lang.copyright.description);
-		createFeatureSetting(section, lang.properties.title, Settings.exportOptions.propertiesOptions, lang.properties.description);
-		createFeatureSetting(section, lang.codeBlock.title, Settings.exportOptions.codeBlockOptions, lang.codeBlock.description);
-		createFeatureSetting(section, lang.vercelInsights.title, Settings.exportOptions.vercelInsightsOptions, lang.vercelInsights.description);
-		createFeatureSetting(section, lang.featuredHomepage.title, Settings.exportOptions.featuredHomepageOptions, lang.featuredHomepage.description);
-		createFeatureSetting(section, lang.rss.title, Settings.exportOptions.rssOptions, lang.rss.description);
-		createFeatureSetting(section, lang.giscus.title, Settings.exportOptions.giscusOptions, lang.giscus.description, (container) => {
-			const giscus = Settings.exportOptions.giscusOptions;
+		const layout = createGroup(panel, lang.page.layoutGroup);
+		createFeatureSetting(layout, lang.sidebars.title, options.sidebarOptions, lang.sidebars.description);
+		createFeatureSetting(layout, lang.fileNavigation.title, options.fileNavigationOptions, lang.fileNavigation.description);
+		createFeatureSetting(layout, lang.outline.title, options.outlineOptions, lang.outline.description);
+		createFeatureSetting(layout, lang.graphView.title, options.graphViewOptions, lang.graphView.description);
+		createFeatureSetting(layout, lang.search.title, options.searchOptions, lang.search.description);
+		createFeatureSetting(layout, lang.navbar.title, options.navbarOptions, lang.navbar.description);
+		createFeatureSetting(layout, lang.themeToggle.title, options.themeToggleOptions, lang.themeToggle.description);
 
-			const renderGiscusSettings = (cont: HTMLElement) => {
-				cont.empty();
-
-				const scriptSetting = new Setting(cont)
-					.setName(lang.giscus.info_script)
-					.setDesc(lang.giscus.info_script);
-
-				scriptSetting.addTextArea((text) => {
-					text.inputEl.style.width = "100%";
-					text.inputEl.style.height = "100px";
-					text.setPlaceholder("<script ...></script>");
-					text.onChange(async (value) => {
-						const repoMatch = value.match(/data-repo=["']([^"']+)["']/);
-						const repoIdMatch = value.match(/data-repo-id=["']([^"']+)["']/);
-						const categoryMatch = value.match(/data-category=["']([^"']+)["']/);
-						const categoryIdMatch = value.match(/data-category-id=["']([^"']+)["']/);
-						const mappingMatch = value.match(/data-mapping=["']([^"']+)["']/);
-						const strictMatch = value.match(/data-strict=["']([^"']+)["']/);
-						const reactionsMatch = value.match(/data-reactions-enabled=["']([^"']+)["']/);
-						const metadataMatch = value.match(/data-emit-metadata=["']([^"']+)["']/);
-						const inputPositionMatch = value.match(/data-input-position=["']([^"']+)["']/);
-						const themeMatch = value.match(/data-theme=["']([^"']+)["']/);
-						const langMatch = value.match(/data-lang=["']([^"']+)["']/);
-						const loadingMatch = value.match(/data-loading=["']([^"']+)["']/);
-
-						let updated = false;
-						if (repoMatch) { giscus.repo = repoMatch[1]; updated = true; }
-						if (repoIdMatch) { giscus.repoId = repoIdMatch[1]; updated = true; }
-						if (categoryMatch) { giscus.category = categoryMatch[1]; updated = true; }
-						if (categoryIdMatch) { giscus.categoryId = categoryIdMatch[1]; updated = true; }
-						if (mappingMatch) giscus.mapping = mappingMatch[1] as any;
-						if (strictMatch) giscus.strict = strictMatch[1] === "1";
-						if (reactionsMatch) giscus.reactionsEnabled = reactionsMatch[1] === "1";
-						if (metadataMatch) giscus.emitMetadata = metadataMatch[1] === "1";
-						if (inputPositionMatch) giscus.inputPosition = inputPositionMatch[1] as any;
-						if (themeMatch) giscus.theme = themeMatch[1];
-						if (langMatch) giscus.lang = langMatch[1];
-						if (loadingMatch) giscus.loading = loadingMatch[1] as any;
-
-						if (updated) {
-							await SettingsPage.saveSettings();
-							new Notice("Giscus configuration updated from script!");
-							renderGiscusSettings(cont);
-						}
-					});
-				});
-
-				generateSettingsFromObject(giscus, cont);
-			};
-
-			renderGiscusSettings(container);
+		const content = createGroup(panel, lang.page.contentGroup);
+		createFeatureSetting(content, lang.document.title, options.documentOptions, lang.document.description, (items) => {
+			generateSettingsFromObject(options.documentOptions, items);
+			createToggle(items, lang.addPageIcon.title,
+				() => options.addPageIcon,
+				(value) => options.addPageIcon = value,
+				lang.addPageIcon.description);
 		});
+		createFeatureSetting(content, lang.codeBlock.title, options.codeBlockOptions, lang.codeBlock.description);
+		createFeatureSetting(content, lang.tags.title, options.tagOptions, lang.tags.description);
+		createFeatureSetting(content, lang.aliases.title, options.aliasOptions, lang.aliases.description);
+		createFeatureSetting(content, lang.properties.title, options.propertiesOptions, lang.properties.description);
+		createFeatureSetting(content, lang.backlinks.title, options.backlinkOptions, lang.backlinks.description);
+		createFeatureSetting(content, lang.linkPreview.title, options.linkPreviewOptions, lang.linkPreview.description);
 
-		// #endregion
+		const homeAndFooter = createGroup(panel, lang.page.homeAndFooterGroup);
+		createFeatureSetting(homeAndFooter, lang.featuredHomepage.title, options.featuredHomepageOptions, lang.featuredHomepage.description);
+		createFeatureSetting(homeAndFooter, lang.footerLinks.title, options.footerLinksOptions, lang.footerLinks.description);
+		createFeatureSetting(homeAndFooter, lang.copyright.title, options.copyrightOptions, lang.copyright.description);
+		createFeatureSetting(homeAndFooter, lang.giscus.title, options.giscusOptions, lang.giscus.description, (items) => this.renderGiscusOptions(items));
 
-		// #region General Site Settings
+		const other = createGroup(panel, lang.page.otherGroup);
+		createFeatureSetting(other, lang.customHead.title, options.customHeadOptions, lang.customHead.description);
+		createFeatureSetting(other, lang.rss.title, options.rssOptions, lang.rss.description);
+		createFeatureSetting(other, lang.vercelInsights.title, options.vercelInsightsOptions, lang.vercelInsights.description);
+	}
 
-		createDivider(container);
-		section = createSection(container, lang.generalSettingsSection.title, lang.generalSettingsSection.description);
+	private renderGiscusOptions(items: HTMLElement) {
+		const lang = i18n.settings;
+		const giscus = Settings.exportOptions.giscusOptions;
+		items.empty();
 
-		createFileInput(section,
-			() => Settings.exportOptions.faviconPath,
-			(value) => Settings.exportOptions.faviconPath = value,
+		createWideRow(items, lang.optionNames?.script ?? "Giscus script", lang.giscus.info_script).addTextArea((text) => text
+			.setPlaceholder("<script ...></script>")
+			.onChange(async (script) => {
+				if (!importGiscusScript(giscus, script)) return;
+				await SettingsPage.saveSettings();
+				new Notice(lang.page.giscusImported);
+				this.renderGiscusOptions(items);
+			}));
+
+		generateSettingsFromObject(giscus, items);
+	}
+
+	private renderGeneralSettings(panel: HTMLElement) {
+		const lang = i18n.settings;
+		const options = Settings.exportOptions;
+
+		const site = createGroup(panel);
+		createText(site, lang.siteName.title,
+			() => options.siteName,
+			(value) => options.siteName = value,
+			lang.siteName.description);
+
+		createFileInput(site,
+			() => options.faviconPath,
+			(value) => options.faviconPath = value,
 			{
 				name: lang.favicon.title,
 				description: lang.favicon.description,
@@ -354,254 +353,195 @@ export class SettingsPage extends PluginSettingTab {
 				browseButton: true,
 			});
 
-		createText(section, lang.siteName.title,
-			() => Settings.exportOptions.siteName,
-			(value) => Settings.exportOptions.siteName = value,
-			lang.siteName.description);
+		const bg = lang.backgroundImage;
+		const light = createGroup(panel, `${bg.title} · ${bg.lightSectionLabel}`, bg.description);
+		createText(light, bg.lightUrlLabel,
+			() => options.backgroundImageLightUrl,
+			(value) => options.backgroundImageLightUrl = value,
+			bg.lightUrlDescription,
+			"https://example.com/background-light.gif").setClass("html-export-path-row");
+		createSlider(light, bg.blurLabel,
+			() => options.backgroundLightBlur,
+			(value) => options.backgroundLightBlur = value,
+			bg.blurDescription, 0, 100, 1);
+		createSlider(light, bg.opacityLabel,
+			() => options.backgroundLightOpacity,
+			(value) => options.backgroundLightOpacity = value,
+			bg.opacityDescription, 0, 100, 1);
 
-		// Background Image settings
-		new Setting(section)
-			.setName(lang.backgroundImage.title)
-			.setDesc(lang.backgroundImage.description)
-			.setHeading();
+		const dark = createGroup(panel, `${bg.title} · ${bg.darkSectionLabel}`);
+		createText(dark, bg.darkUrlLabel,
+			() => options.backgroundImageDarkUrl,
+			(value) => options.backgroundImageDarkUrl = value,
+			bg.darkUrlDescription,
+			"https://example.com/background-dark.gif").setClass("html-export-path-row");
+		createSlider(dark, bg.blurLabel,
+			() => options.backgroundDarkBlur,
+			(value) => options.backgroundDarkBlur = value,
+			bg.blurDescription, 0, 100, 1);
+		createSlider(dark, bg.opacityLabel,
+			() => options.backgroundDarkOpacity,
+			(value) => options.backgroundDarkOpacity = value,
+			bg.opacityDescription, 0, 100, 1);
+	}
 
-		// Light theme sub-section
-		new Setting(section)
-			.setName(lang.backgroundImage.lightSectionLabel)
-			.setHeading();
+	private renderStyleSettings(panel: HTMLElement) {
+		const lang = i18n.settings;
+		const options = Settings.exportOptions;
 
-		createText(section, lang.backgroundImage.lightUrlLabel,
-			() => Settings.exportOptions.backgroundImageLightUrl,
-			(value) => Settings.exportOptions.backgroundImageLightUrl = value,
-			lang.backgroundImage.lightUrlDescription,
-			undefined,
-			"https://example.com/background-light.gif");
-
-		createSlider(section, lang.backgroundImage.blurLabel,
-			() => Settings.exportOptions.backgroundLightBlur,
-			(value) => Settings.exportOptions.backgroundLightBlur = value,
-			lang.backgroundImage.blurDescription,
-			0, 100, 1);
-
-		createSlider(section, lang.backgroundImage.opacityLabel,
-			() => Settings.exportOptions.backgroundLightOpacity,
-			(value) => Settings.exportOptions.backgroundLightOpacity = value,
-			lang.backgroundImage.opacityDescription,
-			0, 100, 1);
-
-		// Dark theme sub-section
-		new Setting(section)
-			.setName(lang.backgroundImage.darkSectionLabel)
-			.setHeading();
-
-		createText(section, lang.backgroundImage.darkUrlLabel,
-			() => Settings.exportOptions.backgroundImageDarkUrl,
-			(value) => Settings.exportOptions.backgroundImageDarkUrl = value,
-			lang.backgroundImage.darkUrlDescription,
-			undefined,
-			"https://example.com/background-dark.gif");
-
-		createSlider(section, lang.backgroundImage.blurLabel,
-			() => Settings.exportOptions.backgroundDarkBlur,
-			(value) => Settings.exportOptions.backgroundDarkBlur = value,
-			lang.backgroundImage.blurDescription,
-			0, 100, 1);
-
-		createSlider(section, lang.backgroundImage.opacityLabel,
-			() => Settings.exportOptions.backgroundDarkOpacity,
-			(value) => Settings.exportOptions.backgroundDarkOpacity = value,
-			lang.backgroundImage.opacityDescription,
-			0, 100, 1);
-
-		// #endregion
-
-		//#region Style Settings
-
-		createDivider(container);
-
-		section = createSection(container, lang.styleOptionsSection.title,
-			lang.styleOptionsSection.description);
-
-		createDropdown(section, lang.iconEmojiStyle.title,
-			() => Settings.exportOptions.iconEmojiStyle,
-			(value) => Settings.exportOptions.iconEmojiStyle = value as EmojiStyle,
+		const theme = createGroup(panel);
+		createDropdown(theme, lang.themeName.title,
+			// @ts-ignore
+			() => options.themeName || app.vault?.config?.cssTheme || "Default",
+			(value) => options.themeName = value,
+			this.getInstalledThemesRecord(),
+			lang.themeName.description,
+			lang.optionValues?.themeName);
+		createDropdown(theme, lang.iconEmojiStyle.title,
+			() => options.iconEmojiStyle,
+			(value) => options.iconEmojiStyle = value,
 			EmojiStyle,
 			lang.iconEmojiStyle.description);
 
-		createDropdown(section, lang.themeName.title,
-			// @ts-ignore
-			() => Settings.exportOptions.themeName || app.vault?.config?.cssTheme || "Default",
-			(value) => Settings.exportOptions.themeName = value,
-			this.getInstalledThemesRecord(),
-			lang.themeName.description);
+		const css = createGroup(panel);
+		const plugins = this.getPluginsWithCss().map(({ id, name }) => ({ key: id, name }));
+		this.createCheckList(css, lang.includePluginCSS.title, lang.includePluginCSS.description, plugins, options.includePluginCss);
 
-		new Setting(section)
-			.setName(lang.includeStyleCssIds.title)
-			.setDesc(lang.includeStyleCssIds.description)
+		const styleIds = this.getStyleTagIds()
+			.filter((id) => !supportedStyleIds.ids.contains(id) && !supportedStyleIds.ignoreIds.contains(id))
+			.map((id) => ({ key: id, name: id }));
+		this.createCheckList(css, lang.includeStyleCssIds.title, lang.includeStyleCssIds.description, styleIds, options.includeStyleCssIds);
+	}
 
-		const styleIdsList = new FlowList();
-		styleIdsList.generate(section);
-		this.getStyleTagIds().forEach(async (plugin) => {
-			if (supportedStyleIds.ids.contains(plugin) || supportedStyleIds.ignoreIds.contains(plugin)) return;
+	/** 可以勾选多项的列表，直接修改传入的 checked。没有可选的项时不显示 */
+	private createCheckList(container: HTMLElement, name: string, desc: string, items: { key: string, name: string }[], checked: string[]) {
+		if (items.length == 0) return;
 
-			const isChecked = Settings.exportOptions.includeStyleCssIds.contains(plugin);
-
-			styleIdsList.addItem(plugin, plugin, isChecked, (value) => {
-				Settings.exportOptions.includeStyleCssIds = styleIdsList.checkedList;
+		const list = new FlowList();
+		list.generate(createWideRow(container, name, desc).controlEl);
+		for (const item of items) {
+			list.addItem(item.name, checked.contains(item.key), (value) => {
+				// 只增删这一项，保留已勾选、但插件目前没启用所以没列出来的项
+				checked.remove(item.key);
+				if (value) checked.push(item.key);
 				SettingsPage.saveSettings();
 			});
-		});
+		}
+	}
 
-		new Setting(section)
-			.setName(lang.includePluginCSS.title)
-			.setDesc(lang.includePluginCSS.description)
+	private renderEncryptionSettings(panel: HTMLElement) {
+		const lang = i18n.settings;
+		const encryption = lang.pageEncryption;
+		const options = Settings.exportOptions;
 
-		const pluginsList = new FlowList();
-		pluginsList.generate(section);
-		this.getPluginIDs().forEach(async (plugin) => {
-			//@ts-ignore
-			const pluginManifest = app.plugins.manifests[plugin];
-			if (!pluginManifest) return;
+		createToggle(createGroup(panel), encryption.info_enablePageEncryption,
+			() => options.enablePageEncryption,
+			(value) => {
+				options.enablePageEncryption = value;
+				updateDisabled();
+			},
+			encryption.desc_enablePageEncryption);
 
-			if ((await this.getBlacklistedPluginIDs()).contains(pluginManifest.id)) {
-				return;
-			}
+		const passwords = createGroup(panel, lang.page.passwordGroup);
+		const lockScreen = createGroup(panel, lang.page.lockScreenGroup);
+		const dependents = [
+			createPassword(passwords, encryption.info_defaultEncryptionPassword,
+				() => options.defaultEncryptionPassword,
+				(value) => options.defaultEncryptionPassword = value,
+				encryption.desc_defaultEncryptionPassword),
+			createPassword(passwords, encryption.info_masterEncryptionPassword,
+				() => options.masterEncryptionPassword,
+				(value) => options.masterEncryptionPassword = value),
+			createText(lockScreen, encryption.info_encryptionPromptText,
+				() => options.encryptionPromptText,
+				(value) => options.encryptionPromptText = value,
+				"",
+				lang.lockScreen.title),
+			createText(lockScreen, encryption.info_encryptionDescriptionText,
+				() => options.encryptionDescriptionText,
+				(value) => options.encryptionDescriptionText = value,
+				"",
+				lang.lockScreen.description),
+			createToggle(lockScreen, encryption.info_enableGiscusOnEncryptedPages,
+				() => options.enableGiscusOnEncryptedPages,
+				(value) => options.enableGiscusOnEncryptedPages = value),
+		];
 
-			const pluginDir = pluginManifest.dir;
-			if (!pluginDir) return;
-			const pluginPath = new Path(pluginDir);
+		const updateDisabled = () => dependents.forEach((setting) => setting.setDisabled(!options.enablePageEncryption));
+		updateDisabled();
+	}
 
-			const hasCSS = pluginPath.joinString('styles.css').exists;
-			if (!hasCSS) return;
+	private renderExportSettings(panel: HTMLElement) {
+		const lang = i18n.settings;
+		const options = Settings.exportOptions;
 
-			const isChecked = Settings.exportOptions.includePluginCss.contains(plugin);
-
-			pluginsList.addItem(pluginManifest.name, plugin, isChecked, (value) => {
-				Settings.exportOptions.includePluginCss = pluginsList.checkedList;
-				SettingsPage.saveSettings();
-			});
-		});
-
-
-
-		//#endregion
-
-		//#region Export Settings
-
-		createDivider(container);
-
-		section = createSection(container, lang.exportSettingsSection.title,
-			lang.exportSettingsSection.description);
-
-		createToggle(section, lang.relativeHeaderLinks.title,
-			() => Settings.exportOptions.relativeHeaderLinks,
-			(value) => Settings.exportOptions.relativeHeaderLinks = value,
+		const files = createGroup(panel, lang.page.linksAndFilesGroup);
+		createToggle(files, lang.relativeHeaderLinks.title,
+			() => options.relativeHeaderLinks,
+			(value) => options.relativeHeaderLinks = value,
 			lang.relativeHeaderLinks.description);
-
-		createToggle(section, lang.slugifyPaths.title,
-			() => Settings.exportOptions.slugifyPaths,
-			(value) => Settings.exportOptions.slugifyPaths = value,
+		createToggle(files, lang.slugifyPaths.title,
+			() => options.slugifyPaths,
+			(value) => options.slugifyPaths = value,
 			lang.slugifyPaths.description);
-
-		createToggle(section, lang.makeOfflineCompatible.title,
-			() => Settings.exportOptions.offlineResources,
-			(value) => Settings.exportOptions.offlineResources = value,
+		createToggle(files, lang.makeOfflineCompatible.title,
+			() => options.offlineResources,
+			(value) => options.offlineResources = value,
 			lang.makeOfflineCompatible.description);
+		createToggle(files, lang.deleteOldFiles.title,
+			() => Settings.deleteOldFiles,
+			(value) => Settings.deleteOldFiles = value,
+			lang.deleteOldFiles.description);
 
-		// #endregion
-
-		// #region Page Encryption
-
-		createDivider(container);
-
-		section = createSection(container, lang.pageEncryption.title, lang.pageEncryption.description);
-
-		createToggle(section, lang.pageEncryption.info_enablePageEncryption,
-			() => Settings.exportOptions.enablePageEncryption,
-			(value) => Settings.exportOptions.enablePageEncryption = value,
-			lang.pageEncryption.info_enablePageEncryption);
-
-		createText(section, lang.pageEncryption.info_defaultEncryptionPassword,
-			() => Settings.exportOptions.defaultEncryptionPassword,
-			(value) => Settings.exportOptions.defaultEncryptionPassword = value,
-			lang.pageEncryption.info_defaultEncryptionPassword);
-
-		createText(section, lang.pageEncryption.info_masterEncryptionPassword,
-			() => Settings.exportOptions.masterEncryptionPassword,
-			(value) => Settings.exportOptions.masterEncryptionPassword = value,
-			lang.pageEncryption.info_masterEncryptionPassword);
-
-		createText(section, lang.pageEncryption.info_encryptionPromptText,
-			() => Settings.exportOptions.encryptionPromptText,
-			(value) => Settings.exportOptions.encryptionPromptText = value,
-			lang.pageEncryption.info_encryptionPromptText,
-			undefined,
-			lang.lockScreen.title);
-
-		createText(section, lang.pageEncryption.info_encryptionDescriptionText,
-			() => Settings.exportOptions.encryptionDescriptionText,
-			(value) => Settings.exportOptions.encryptionDescriptionText = value,
-			lang.pageEncryption.info_encryptionDescriptionText,
-			undefined,
-			lang.lockScreen.description);
-
-		createToggle(section, lang.pageEncryption.info_enableGiscusOnEncryptedPages,
-			() => Settings.exportOptions.enableGiscusOnEncryptedPages,
-			(value) => Settings.exportOptions.enableGiscusOnEncryptedPages = value,
-			lang.pageEncryption.info_enableGiscusOnEncryptedPages);
-
-		// #endregion
-
-		// #region Obsidian Settings
-
-		createDivider(container);
-
-		section = createSection(container, lang.obsidianSettingsSection.title,
-			lang.obsidianSettingsSection.description);
-
-		createDropdown(section, lang.logLevel.title,
-			() => Settings.logLevel,
-			(value) => Settings.logLevel = value as LogLevel,
-			LogLevel,
-			lang.logLevel.description);
-
-		createText(section, lang.titleProperty.title,
+		const properties = createGroup(panel, lang.page.propertiesGroup);
+		createText(properties, lang.titleProperty.title,
 			() => Settings.titleProperty,
 			(value) => Settings.titleProperty = value,
 			lang.titleProperty.description);
+		createText(properties, lang.rssDateProperty.title,
+			() => Settings.rssDateProperty,
+			(value) => Settings.rssDateProperty = value,
+			lang.rssDateProperty.description);
 
-		// #endregion
+		const debug = createGroup(panel, lang.obsidianSettingsSection.title);
+		createDropdown(debug, lang.logLevel.title,
+			() => Settings.logLevel,
+			(value) => Settings.logLevel = value,
+			LogLevel,
+			lang.logLevel.description,
+			lang.optionValues?.logLevel);
+		createRow(debug, lang.debug).addButton((button) => button
+			.setButtonText(lang.page.copy)
+			.onClick(async () => {
+				// 设置页可能在单独的窗口里，要用按钮所在窗口的剪贴板，主窗口没有焦点时不允许写入
+				await button.buttonEl.win.navigator.clipboard.writeText(ExportLog.getDebugInfo());
+				new Notice(lang.page.debugCopied);
+			}));
 	}
 
 	// #region Class Functions and Variables
 	static plugin: Plugin;
 	static loaded = false;
-
-	private blacklistedPluginIDs: string[] = [];
-	public async getBlacklistedPluginIDs(): Promise<string[]> {
-		if (this.blacklistedPluginIDs.length > 0) return this.blacklistedPluginIDs;
-		this.blacklistedPluginIDs = pluginStylesBlacklist.replaceAll("\r", "").split("\n");
-
-		return this.blacklistedPluginIDs;
-	}
+	/** 上次打开的标签页，重新打开设置时回到这里 */
+	private static activeTab = 0;
 
 	constructor(plugin: Plugin) {
 		super(app, plugin);
 		SettingsPage.plugin = plugin;
 	}
 
-	getPluginIDs(): string[] {
-		/*@ts-ignore*/
-		const pluginsArray: string[] = Array.from(app.plugins.enabledPlugins.values()) as string[];
-		for (let i = 0; i < pluginsArray.length; i++) {
-			/*@ts-ignore*/
-			if (app.plugins.manifests[pluginsArray[i]] == undefined) {
-				pluginsArray.splice(i, 1);
-				i--;
-			}
-		}
+	/** 已启用、有 styles.css、并且不在黑名单里的插件 */
+	getPluginsWithCss(): { id: string, name: string }[] {
+		const blacklist = pluginStylesBlacklist.replaceAll("\r", "").split("\n");
+		// @ts-ignore
+		const { manifests, enabledPlugins } = app.plugins;
 
-		return pluginsArray;
+		return Array.from(enabledPlugins as Set<string>)
+			.map((id) => manifests[id])
+			.filter((manifest) => manifest?.dir
+				&& manifest.id != SettingsPage.plugin.manifest.id
+				&& !blacklist.includes(manifest.id)
+				&& new Path(manifest.dir).joinString("styles.css").exists);
 	}
 
 	public static nameStylesheet(stylesheet: string): string {
