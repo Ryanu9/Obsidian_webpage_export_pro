@@ -1,4 +1,5 @@
 import MiniSearch, { SearchResult } from "minisearch";
+import { CodeBlockManager } from "./code-block-manager";
 
 interface SearchResultItem extends SearchResult {
 	title: string;
@@ -27,6 +28,7 @@ export class ModalSearch {
 	private currentHover: HTMLElement | null = null;
 	private fetchContentCache: Map<string, Element[]> = new Map();
 	private searchDebounceTimer: number | undefined;
+	private codeBlockManager: CodeBlockManager | undefined;
 
 	constructor() {}
 
@@ -91,7 +93,7 @@ export class ModalSearch {
 
 			if (this.currentSearchTerm.length === 0) {
 				this.removeAllChildren(this.resultsContainer);
-				this.removeAllChildren(this.previewContainer);
+				this.clearPreview();
 				return;
 			}
 
@@ -128,7 +130,7 @@ export class ModalSearch {
 		}
 		if (this.searchBar) this.searchBar.value = '';
 		this.removeAllChildren(this.resultsContainer);
-		this.removeAllChildren(this.previewContainer);
+		this.clearPreview();
 		this.searchLayout?.classList.remove('display-results');
 		this.currentSearchTerm = '';
 		this.currentHover = null;
@@ -356,7 +358,7 @@ export class ModalSearch {
 		}
 
 		if (finalResults.length === 0 && this.previewContainer) {
-			this.removeAllChildren(this.previewContainer);
+			this.clearPreview();
 		} else {
 			const firstChild = this.resultsContainer?.firstElementChild as HTMLElement;
 			if (firstChild) {
@@ -446,20 +448,37 @@ export class ModalSearch {
 
 		const previewInner = document.createElement('div');
 		previewInner.classList.add('preview-inner', 'markdown-preview-view', 'markdown-rendered');
-		innerDiv.forEach(child => previewInner.appendChild(child.cloneNode(true)));
-		this.previewContainer.replaceChildren(previewInner);
+		previewInner.append(...innerDiv);
+		this.clearPreview();
+		this.previewContainer.appendChild(previewInner);
 		this.previewContainer.scrollTop = 0;
 
-		this.rebindCopyButtons(previewInner);
+		// 代码块和正文用同一套处理。含有匹配词的不折叠，否则匹配处可能被藏起来
+		this.codeBlockManager = new CodeBlockManager(previewInner, {
+			scrollRoot: this.previewContainer,
+			keepExpanded: pre => pre.querySelector('.highlight') !== null,
+		});
+		this.codeBlockManager.init();
 
-		const highlights = Array.from(this.previewContainer.getElementsByClassName('highlight')).sort(
-			(a, b) => b.innerHTML.length - a.innerHTML.length
-		);
-		if (highlights[0] && this.previewContainer) {
+		// 跳到最长的匹配词；折叠起来的属性等看不见的匹配不算
+		const highlights = Array.from(previewInner.querySelectorAll<HTMLElement>('.highlight'))
+			.filter(el => (el as any).checkVisibility?.() ?? el.getClientRects().length > 0)
+			.sort((a, b) => b.innerHTML.length - a.innerHTML.length);
+		if (highlights[0]) {
+			this.codeBlockManager.processAround(highlights[0]);
 			const containerRect = this.previewContainer.getBoundingClientRect();
 			const highlightRect = highlights[0].getBoundingClientRect();
-			this.previewContainer.scrollTop += highlightRect.top - containerRect.top;
+			// 上方留出一段，能看到匹配处的上文
+			this.previewContainer.scrollTop += highlightRect.top - containerRect.top - containerRect.height / 4;
+			// 匹配处在长代码行的右侧时，把代码块也横向滚过去
+			highlights[0].scrollIntoView({ block: 'nearest', inline: 'nearest' });
 		}
+	}
+
+	private clearPreview(): void {
+		this.codeBlockManager?.dispose();
+		this.codeBlockManager = undefined;
+		this.removeAllChildren(this.previewContainer);
 	}
 
 	private removeAllChildren(el: HTMLElement | null): void {
@@ -467,63 +486,6 @@ export class ModalSearch {
 		while (el.firstChild) {
 			el.removeChild(el.firstChild);
 		}
-	}
-
-	private rebindCopyButtons(container: HTMLElement): void {
-		container.querySelectorAll<HTMLButtonElement>('.copy-button, .copy-code-button').forEach(btn => {
-			const pre = btn.closest('pre') ?? btn.closest('.code-block-container')?.querySelector('pre');
-			if (!pre) return;
-			btn.onclick = async () => {
-				const codeEl = pre.querySelector('code') ?? pre;
-				const text = codeEl.textContent ?? '';
-				let success = false;
-				try {
-					await navigator.clipboard.writeText(text);
-					success = true;
-				} catch {
-					try {
-						const textarea = document.createElement('textarea');
-						textarea.value = text;
-						textarea.style.position = 'fixed';
-						textarea.style.left = '-9999px';
-						document.body.appendChild(textarea);
-						textarea.select();
-						document.execCommand('copy');
-						document.body.removeChild(textarea);
-						success = true;
-					} catch { success = false; }
-				}
-				this.showCopyToast(btn, success);
-			};
-		});
-	}
-
-	private showCopyToast(anchor: HTMLElement, success: boolean): void {
-		document.querySelectorAll('.copy-toast').forEach(el => el.remove());
-
-		const rect = anchor.getBoundingClientRect();
-		const toast = document.createElement('span');
-		toast.className = 'copy-toast';
-		toast.textContent = success ? 'Copied!' : 'Failed';
-		toast.style.cssText = `
-			position: fixed;
-			top: ${rect.top - 28}px;
-			left: ${rect.left + rect.width / 2}px;
-			transform: translateX(-50%);
-			background: ${success ? 'var(--interactive-accent, #7f6df2)' : '#e03e3e'};
-			color: #fff;
-			font-size: 12px;
-			padding: 2px 8px;
-			border-radius: 4px;
-			white-space: nowrap;
-			pointer-events: none;
-			opacity: 1;
-			transition: opacity 0.3s ease;
-			z-index: 10001;
-		`;
-		document.body.appendChild(toast);
-		setTimeout(() => { toast.style.opacity = '0'; }, 700);
-		setTimeout(() => { toast.remove(); }, 1000);
 	}
 
 	private escapeRegex(s: string): string {

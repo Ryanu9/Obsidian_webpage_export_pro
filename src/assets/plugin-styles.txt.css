@@ -1596,6 +1596,9 @@ input[type=search]::-moz-search-clear-button {
 .search-container > .search-space > .search-layout > .preview-container .preview-inner {
 	margin: 0 auto;
 	width: min(800px, 100%);
+	/* .markdown-preview-view 自带滚动和固定高度，这里取消，让外层的 .preview-container 滚动 */
+	height: auto;
+	overflow: visible;
 }
 
 /* 预览不在 .obsidian-document 里，正文的图片规则对它无效。!important 用来压过片段给正文图片设的固定宽度，否则会超出预览框 */
@@ -1722,45 +1725,6 @@ input[type=search]::-moz-search-clear-button {
 
 .search-container > .search-space > .search-layout > .preview-container a[role="anchor"] {
 	background-color: transparent;
-}
-
-.search-container .preview-container .code-block-container {
-	position: relative;
-}
-
-.search-container .preview-container .copy-button,
-.search-container .preview-container .copy-code-button {
-	position: absolute !important;
-	top: 6px;
-	right: 6px;
-	z-index: 10;
-	opacity: 0;
-	transition: opacity 0.2s ease;
-	background: rgba(0, 0, 0, 0.3) !important;
-	border: none !important;
-	border-radius: 4px;
-	padding: 4px 6px;
-	cursor: pointer;
-	color: var(--text-muted) !important;
-}
-
-.search-container .preview-container pre {
-	position: relative;
-}
-
-.search-container .preview-container pre > .copy-code-button {
-	position: absolute !important;
-	top: 6px;
-	right: 6px;
-	z-index: 10;
-	opacity: 0;
-	transition: opacity 0.2s ease;
-}
-
-.search-container .preview-container .code-block-container:hover .copy-button,
-.search-container .preview-container .code-block-container:hover .copy-code-button,
-.search-container .preview-container pre:hover > .copy-code-button {
-	opacity: 1;
 }
 
 .search-container > .search-space > .search-layout > .results-container {

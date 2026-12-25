@@ -1,8 +1,16 @@
 import { ensureContrast } from "./color-utils";
 import { CODE_BLOCK_STYLE_ID, codeBlockStyles } from "src/shared/code-block-styles";
 
+interface CodeBlockManagerOptions {
+    /** 内容在哪个元素里滚动，不填就是整个窗口 */
+    scrollRoot?: HTMLElement;
+    /** 返回 true 的代码块不折叠 */
+    keepExpanded?: (pre: HTMLPreElement) => boolean;
+}
+
 export class CodeBlockManager {
     private containerEl: HTMLElement;
+    private options: CodeBlockManagerOptions;
     private processedContainers: HTMLElement[] = [];
     private themeObserver: MutationObserver | null = null;
     private resizeHandler: (() => void) | null = null;
@@ -50,8 +58,9 @@ export class CodeBlockManager {
         };
     }
 
-    constructor(containerEl: HTMLElement) {
+    constructor(containerEl: HTMLElement, options: CodeBlockManagerOptions = {}) {
         this.containerEl = containerEl;
+        this.options = options;
     }
 
     public dispose() {
@@ -75,20 +84,6 @@ export class CodeBlockManager {
         this.queuedPreElementSet.clear();
         this.trackedLineNumbers.clear();
         this.processedContainers = [];
-    }
-
-    private processCodeBlock(container: HTMLElement) {
-        if (this.disposed || container.getAttribute('data-lazy-processed') === 'true') return;
-
-        const pre = container.querySelector('pre');
-        if (!pre) return;
-
-        this.normalizeHighlightSpans(pre);
-        this.addLineNumbers(pre);
-        this.createHeader(pre);
-        this.adjustContrast(container);
-
-        container.setAttribute('data-lazy-processed', 'true');
     }
 
     public init() {
@@ -138,7 +133,7 @@ export class CodeBlockManager {
         // block in very long writeups. Deferred blocks stay as plain <pre> nodes until they are
         // close to the viewport; this avoids spending the first few seconds generating headers,
         // collapse controls, and thousands of line-number nodes the reader cannot see yet.
-        initialPreElements.forEach(pre => this.prepareCodeBlock(pre));
+        this.prepareCodeBlocks(initialPreElements);
         this.precollapseLongBlocks(deferredPreElements);
 
         this.pendingPreElements = deferredPreElements;
@@ -151,33 +146,32 @@ export class CodeBlockManager {
      * 只做一次批量读取和批量写入；工具栏、行号等仍然延后到接近视口时再补。
      */
     private precollapseLongBlocks(pres: HTMLPreElement[]) {
-        const options = this.getCodeBlockOptions();
-        if (!options.defaultCollapse) return;
-        const threshold = options.collapseThreshold || 30;
-
         // 只处理带占位样式的普通代码块（pre > code），与 code-block-styles 中的占位规则范围一致
         const longBlocks = pres.filter(pre =>
             !this.isExcludedPre(pre) &&
             pre.querySelector(':scope > code') &&
-            this.getLineCount(pre) > threshold
+            this.shouldCollapse(pre)
         );
         if (longBlocks.length === 0) return;
 
         // 先统一读取再统一写入，整批只触发一次样式计算
         const maxHeights = longBlocks.map(pre => {
             const style = window.getComputedStyle(pre);
-            const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.6;
             // 未增强时 pre 自带预留工具栏的内边距和边框；border-box 下 max-height 要把它们算进去，才与增强后的高度一致
             const boxExtra = style.boxSizing === 'border-box'
                 ? parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
                 : 0;
-            return 20 * lineHeight + boxExtra;
+            return this.collapsedHeight(style) + boxExtra;
         });
 
-        longBlocks.forEach((pre, i) => {
-            pre.style.maxHeight = `${maxHeights[i]}px`;
-            pre.style.overflowY = 'hidden';
-        });
+        longBlocks.forEach((pre, i) => this.limitHeight(pre, maxHeights[i]));
+    }
+
+    private shouldCollapse(pre: HTMLPreElement): boolean {
+        const options = this.getCodeBlockOptions();
+        return options.defaultCollapse &&
+            this.getLineCount(pre) > (options.collapseThreshold || 30) &&
+            !this.options.keepExpanded?.(pre);
     }
 
     private isExcludedPre(pre: HTMLPreElement): boolean {
@@ -210,9 +204,24 @@ export class CodeBlockManager {
                 this.removePendingPreElement(pre);
                 this.enqueuePendingCodeBlock(pre);
             }
-        }, { rootMargin: '1600px 0px' });
+        }, { root: this.options.scrollRoot ?? null, rootMargin: '1600px 0px' });
 
         this.pendingPreElements.forEach(pre => this.codeBlockObserver?.observe(pre));
+    }
+
+    /** 立即处理目标附近的代码块。滚动到目标之前调用，免得滚过去以后代码块才长出工具栏，把目标推走 */
+    public processAround(target: HTMLElement) {
+        const margin = 1200;
+        const top = target.getBoundingClientRect().top;
+        const nearby = this.pendingPreElements.filter(pre => {
+            const rect = pre.getBoundingClientRect();
+            return rect.bottom >= top - margin && rect.top <= top + margin;
+        });
+        for (const pre of nearby) {
+            this.codeBlockObserver?.unobserve(pre);
+            this.removePendingPreElement(pre);
+        }
+        this.prepareCodeBlocks(nearby);
     }
 
     private removePendingPreElement(pre: HTMLPreElement) {
@@ -245,53 +254,69 @@ export class CodeBlockManager {
     private processPendingCodeBlocks() {
         if (this.disposed) return;
 
-        // 每帧最多花约 6ms，至少处理一个，剩下的留到下一帧，避免长文章一次处理太多造成掉帧。
-        // 这里不再逐个用 getBoundingClientRect 复查是否仍在视口附近：每处理完一个代码块再读位置会强制同步重排，
-        // 而入队的代码块本来就离视口不远，处理掉也不浪费。
-        const start = performance.now();
-        let processed = 0;
-        while (this.queuedPreElements.length > 0) {
-            if (processed > 0 && performance.now() - start > 6) break;
-
-            const pre = this.queuedPreElements.shift();
-            if (!pre) break;
-            this.queuedPreElementSet.delete(pre);
-            if (!pre.isConnected || pre.getAttribute('data-processed') === 'true') continue;
-
-            this.prepareCodeBlock(pre);
-            processed++;
-        }
+        // 每帧处理一小批，剩下的留到下一帧，避免长文章一次处理太多造成掉帧。
+        // 这里不再逐个复查是否仍在视口附近：入队的代码块本来就离视口不远，处理掉也不浪费。
+        const batch = this.queuedPreElements.splice(0, 6);
+        batch.forEach(pre => this.queuedPreElementSet.delete(pre));
+        this.prepareCodeBlocks(batch.filter(pre => pre.isConnected));
 
         this.schedulePendingCodeBlocks();
     }
 
-    private prepareCodeBlock(pre: HTMLPreElement) {
+    /**
+     * 一批代码块一起处理：先改完所有结构，再统一读取样式，最后统一写入。
+     * 改过结构后读取样式会让浏览器重算整页样式，长文章一次要几十毫秒；逐个处理的话，每个代码块都要付出这个代价。
+     */
+    private prepareCodeBlocks(pres: HTMLPreElement[]) {
         if (this.disposed) return;
-        if (pre.getAttribute('data-processed') === 'true') return;
-        if (this.isExcludedPre(pre)) return;
 
-        const oldCopyButton = pre.querySelector('button.copy-code-button');
-        if (oldCopyButton) {
-            oldCopyButton.remove();
-        }
+        const blocks = pres
+            .filter(pre => pre.getAttribute('data-processed') !== 'true' && !this.isExcludedPre(pre))
+            .map(pre => this.buildCodeBlock(pre));
+        if (blocks.length === 0) return;
+
+        const measured = blocks.map(({ pre, lineNumbers, collapsed }) => {
+            const { lineHeight, fontSize, fontFamily } = window.getComputedStyle(this.getCodeElement(pre));
+            return {
+                typography: lineNumbers ? { lineHeight, fontSize, fontFamily } : null,
+                maxHeight: collapsed ? this.collapsedHeight(window.getComputedStyle(pre)) : null,
+            };
+        });
+        const backgrounds = blocks.map(({ container }) => window.getComputedStyle(container).backgroundColor);
+
+        blocks.forEach(({ pre, container, lineNumbers }, i) => {
+            const { typography, maxHeight } = measured[i];
+            if (typography) {
+                // 行号和代码用同样的字体、字号、行高，才能逐行对齐
+                Object.assign(pre.style, typography);
+                if (lineNumbers) Object.assign(lineNumbers.style, typography);
+            }
+            if (maxHeight !== null) this.limitHeight(pre, maxHeight);
+            this.adjustContrast(container, backgrounds[i]);
+        });
+    }
+
+    /** 只改结构、不读样式 */
+    private buildCodeBlock(pre: HTMLPreElement) {
+        pre.querySelector('button.copy-code-button')?.remove();
 
         this.handleAnsiBlock(pre);
         this.processLanguage(pre);
-        this.prepareContainer(pre);
+        const container = this.prepareContainer(pre);
+        this.normalizeHighlightSpans(pre);
 
-        const container = pre.parentElement as HTMLElement | null;
-        if (!container) return;
-
-        const options = this.getCodeBlockOptions();
-        const lines = this.getLineCount(pre);
-        const threshold = options.collapseThreshold || 30;
-        if (lines > threshold && options.defaultCollapse) {
-            this.setupCollapse(pre, container);
+        const collapsed = this.shouldCollapse(pre);
+        if (collapsed) {
+            container.classList.add('collapsed');
+            pre.classList.add('collapsed');
+            pre.setAttribute('data-collapsed', 'true');
         }
 
-        this.processCodeBlock(container);
-
+        const lineNumbers = this.addLineNumbers(pre);
+        this.createHeader(pre, container, collapsed);
         pre.setAttribute('data-processed', 'true');
+
+        return { pre, container, lineNumbers, collapsed };
     }
 
     private handleAnsiBlock(pre: HTMLPreElement) {
@@ -358,7 +383,7 @@ export class CodeBlockManager {
         return pre;
     }
 
-    private prepareContainer(pre: HTMLPreElement) {
+    private prepareContainer(pre: HTMLPreElement): HTMLElement {
         // Move pre into a container
         const container = document.createElement('div');
         container.className = 'code-block-container';
@@ -370,10 +395,10 @@ export class CodeBlockManager {
 
         // 背景由 container 绘制，pre 本身保持透明。直接写入即可，不必先读 computed style 判断（读取会强制同步计算样式）
         pre.style.backgroundColor = 'transparent';
+        return container;
     }
 
-    private createHeader(pre: HTMLPreElement) {
-        const container = pre.parentElement as HTMLElement;
+    private createHeader(pre: HTMLPreElement, container: HTMLElement, collapsed: boolean) {
         const header = document.createElement('div');
         header.className = 'code-block-header';
 
@@ -387,13 +412,8 @@ export class CodeBlockManager {
 
         // Expand/Collapse (Header)
         const options = this.getCodeBlockOptions();
-        const lines = this.getLineCount(pre);
-        const threshold = options.collapseThreshold || 30;
 
-        if (lines > threshold && options.defaultCollapse) {
-            if (!container.classList.contains('collapsed')) {
-                this.setupCollapse(pre, container);
-            }
+        if (collapsed) {
             const expandBtn = this.createButton('expand', this.getTranslation('expandCollapse', '展开/收起'));
             this.updateExpandIcon(expandBtn, true);
             expandBtn.onclick = () => this.toggleCollapse(container, expandBtn);
@@ -523,15 +543,15 @@ export class CodeBlockManager {
     }
 
     // Line Numbers Logic
-    private addLineNumbers(pre: HTMLPreElement) {
-        if (pre.querySelector('.line-numbers-wrapper')) return;
+    private addLineNumbers(pre: HTMLPreElement): HTMLElement | null {
+        if (pre.querySelector('.line-numbers-wrapper')) return null;
 
         // Check if line numbers should be shown
         const options = this.getCodeBlockOptions();
-        if (!options.showLineNumbers) return;
+        if (!options.showLineNumbers) return null;
 
         const lines = this.getLineCount(pre);
-        if (lines < 1) return;
+        if (lines < 1) return null;
 
         const wrapper = document.createElement('div');
         wrapper.className = 'line-numbers-wrapper';
@@ -542,13 +562,11 @@ export class CodeBlockManager {
         pre.insertBefore(wrapper, pre.firstChild);
         pre.classList.add('has-line-numbers');
 
-        // Sync typography
-        this.syncTypography(pre, wrapper);
-
         this.trackedLineNumbers.set(pre, wrapper);
         if (pre.classList.contains('wrap-code')) {
             requestAnimationFrame(() => this.updateLineNumbers(pre, wrapper));
         }
+        return wrapper;
     }
 
     private renderLineNumbers(wrapper: HTMLElement, count: number) {
@@ -557,17 +575,6 @@ export class CodeBlockManager {
             html += `<span class="line-number" data-line="${i}">${i}</span>`;
         }
         wrapper.innerHTML = html;
-    }
-
-    private syncTypography(pre: HTMLElement, wrapper: HTMLElement) {
-        const codeElement = this.getCodeElement(pre as HTMLPreElement);
-        const style = window.getComputedStyle(codeElement);
-        pre.style.lineHeight = style.lineHeight;
-        pre.style.fontSize = style.fontSize;
-        pre.style.fontFamily = style.fontFamily;
-        wrapper.style.lineHeight = style.lineHeight;
-        wrapper.style.fontSize = style.fontSize;
-        wrapper.style.fontFamily = style.fontFamily;
     }
 
     private escapeHtml(unsafe: string): string {
@@ -672,15 +679,6 @@ export class CodeBlockManager {
     }
 
     // Collapse Logic
-    private setupCollapse(pre: HTMLPreElement, container: HTMLElement) {
-        container.classList.add('collapsed');
-        pre.classList.add('collapsed');
-        pre.setAttribute('data-collapsed', 'true');
-
-        // 计算20行的实际高度
-        this.setCollapsedHeight(pre, 20);
-    }
-
     private createBottomExpandButton(container: HTMLElement, pre: HTMLPreElement) {
         // 检查是否已存在底部按钮
         if (container.querySelector('.bottom-expand-button')) return;
@@ -705,11 +703,13 @@ export class CodeBlockManager {
         }
     }
 
-    private setCollapsedHeight(pre: HTMLPreElement, lines: number) {
-        const computedStyle = window.getComputedStyle(pre);
-        const lineHeight = parseFloat(computedStyle.lineHeight) || parseFloat(computedStyle.fontSize) * 1.6;
-        // 20行的高度 = 20 * lineHeight
-        const maxHeight = lines * lineHeight;
+    /** 折叠后保留 20 行的高度 */
+    private collapsedHeight(preStyle: CSSStyleDeclaration): number {
+        const lineHeight = parseFloat(preStyle.lineHeight) || parseFloat(preStyle.fontSize) * 1.6;
+        return 20 * lineHeight;
+    }
+
+    private limitHeight(pre: HTMLPreElement, maxHeight: number) {
         pre.style.maxHeight = `${maxHeight}px`;
         pre.style.overflowY = 'hidden';
     }
@@ -735,7 +735,7 @@ export class CodeBlockManager {
             container.classList.add('collapsed');
             pre?.classList.add('collapsed');
             if (pre) {
-                this.setCollapsedHeight(pre, 20);
+                this.limitHeight(pre, this.collapsedHeight(window.getComputedStyle(pre)));
             }
             if (btn) {
                 this.updateExpandIcon(btn, true);
@@ -833,9 +833,8 @@ export class CodeBlockManager {
         const debouncedAdjust = this.debounce(() => {
             if (this.disposed) return;
             this.processedContainers = this.processedContainers.filter(container => container.isConnected);
-            this.processedContainers.forEach(container => {
-                this.adjustContrast(container);
-            });
+            const backgrounds = this.processedContainers.map(container => window.getComputedStyle(container).backgroundColor);
+            this.processedContainers.forEach((container, i) => this.adjustContrast(container, backgrounds[i]));
         }, 100); // Debounce for 100ms
 
         this.themeObserver?.disconnect();
@@ -852,9 +851,7 @@ export class CodeBlockManager {
         this.themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     }
 
-    private adjustContrast(container: HTMLElement) {
-        const bg = getComputedStyle(container).backgroundColor;
-
+    private adjustContrast(container: HTMLElement, bg: string) {
         const isDark = document.body.classList.contains('theme-dark');
 
         const standardColor = isDark ? '#b0b0b0' : '#505050';

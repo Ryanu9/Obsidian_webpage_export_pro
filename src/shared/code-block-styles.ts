@@ -37,8 +37,8 @@ export const codeBlockStyles = `
 
     /* 尚未增强的代码块：先呈现与增强后相同的外框（背景、边框、圆角、下边距），并在顶部预留工具栏高度。
        否则下方通用的 pre 样式会把背景和边框去掉，代码块在被处理前是"光秃秃"的，处理时才突然出现外框和工具栏。
-       只作用于 .obsidian-document 内（会被 CodeBlockManager 处理的文档）；搜索弹窗的预览直接克隆静态 HTML，不会补上工具栏。 */
-    .obsidian-document pre:has(> code):not([data-processed]):not(.frontmatter, .yaml-frontmatter, [data-frontmatter]):not(.yaml-properties-container pre) {
+       只作用于会被 CodeBlockManager 处理的地方：文档和搜索弹窗的预览。 */
+    :is(.obsidian-document, .preview-inner) pre:has(> code):not([data-processed]):not(.frontmatter, .yaml-frontmatter, [data-frontmatter]):not(.yaml-properties-container pre) {
         margin: 0 0 1em 0 !important;
         padding: var(--code-block-header-height) 0 0 0 !important;
         border: 1px solid var(--background-modifier-border) !important;
