@@ -7,6 +7,10 @@ export class Shared
 	public static cssFolderName: string = "styles";
 	public static fontFolderName: string = "fonts";
 	public static htmlFolderName: string = "html";
+	/** 完整的索引，只供插件增量导出时读取 */
 	public static metadataFileName: string = "metadata.json";
+	/** 网页下载的精简索引，见 site-index.ts */
+	public static siteIndexFileName: string = "site-index.json";
 	public static searchIndexFileName: string = "search-index.json";
+	public static pixiFileName: string = "pixi.min.js";
 }

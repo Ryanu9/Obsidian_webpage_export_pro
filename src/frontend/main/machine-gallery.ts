@@ -384,9 +384,9 @@ export class MachineGalleryFilters {
 			}
 		}
 
-		const fileInfo = metadata.fileInfo?.[normalized];
-		if (!fileInfo?.createdTime) return null;
-		const created = new Date(fileInfo.createdTime);
+		const createdTime = ObsidianSite.getWebpageData(normalized)?.createdTime;
+		if (!createdTime) return null;
+		const created = new Date(createdTime);
 		return Number.isNaN(created.getTime()) ? null : created;
 	}
 

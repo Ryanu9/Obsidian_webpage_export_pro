@@ -100,6 +100,7 @@ export class HTMLExporter
 
 					if (Settings.exportPreset != ExportPreset.RawDocuments)
 					{
+						await Utils.downloadAttachments([website.index.siteIndexAttachment()]);
 						await Utils.downloadAttachments([website.index.websiteDataAttachment()]);
 						await Utils.downloadAttachments([website.index.indexDataAttachment()]);
 					}

@@ -1,4 +1,4 @@
-import { WebpageData } from "src/shared/website-data";
+import { SitePageData } from "src/shared/site-index";
 import { DynamicInsertedFeature } from "src/shared/dynamic-inserted-feature";
 import { BacklinksOptions } from "src/shared/features/backlinks";
 import { FilePreviewPopover } from "./link-preview";
@@ -7,7 +7,7 @@ export class Backlink {
 	public backlinkEl: HTMLAnchorElement;
 	public backlinkIconEl: HTMLElement;
 	public backlinkTitleEl: HTMLElement;
-	public targetData: WebpageData;
+	public targetData: SitePageData;
 
 	private _url: string;
 	public get url(): string {
@@ -15,7 +15,7 @@ export class Backlink {
 	}
 
 	constructor(container: HTMLElement, targetURL: string) {
-		this.targetData = ObsidianSite.getWebpageData(targetURL) as WebpageData;
+		this.targetData = ObsidianSite.getWebpageData(targetURL) as SitePageData;
 		if (!this.targetData) {
 			console.error("Failed to find target for backlink", targetURL);
 			return;

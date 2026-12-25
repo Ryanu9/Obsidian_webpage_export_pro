@@ -18,6 +18,7 @@ import { AssetLoader } from "src/plugin/asset-loaders/base-asset";
 import { FileData, WebpageData, WebsiteData } from "src/shared/website-data";
 import { Utils } from "src/plugin/utils/utils";
 import { Shared } from "src/shared/shared";
+import { toSiteIndex } from "src/shared/site-index";
 import { WebpageTemplate } from "./webpage-template";
 
 export class Index {
@@ -480,7 +481,7 @@ export class Index {
 			webpageInfo.aliases = webpage.outputData.aliases;
 			webpageInfo.inlineTags = webpage.outputData.inlineTags;
 			webpageInfo.frontmatterTags = webpage.outputData.frontmatterTags;
-			// 标题列表不写入 metadata.json：前端不读取（搜索用 search-index.json 里的 headers），只会增大每次首屏要下载的文件
+			// 标题列表不写入 metadata.json：没有地方读取（搜索用 search-index.json 里的 headers）
 			webpageInfo.links = webpage.outputData.linksToOtherFiles;
 			webpageInfo.author = webpage.outputData.author;
 			webpageInfo.coverImageURL = webpage.outputData.coverImageURL;
@@ -624,6 +625,12 @@ export class Index {
 		const websiteDataString = JSON.stringify(this.websiteData);
 		const websiteDataPath = AssetHandler.generateSavePath("metadata.json", AssetType.Other, this.website.destination);
 		return new Attachment(websiteDataString, websiteDataPath, null, this.exportOptions);
+	}
+
+	/** 网页实际下载的索引，只留前端要用的字段 */
+	public siteIndexAttachment(): Attachment {
+		const siteIndexPath = AssetHandler.generateSavePath(Shared.siteIndexFileName, AssetType.Other, this.website.destination);
+		return new Attachment(toSiteIndex(this.websiteData), siteIndexPath, null, this.exportOptions);
 	}
 
 	public indexDataAttachment(): Attachment {

@@ -612,23 +612,26 @@ export class GraphRenderer {
 			return;
 		}
 
-		const PIXI_CDN = "https://pixijs.download/v7.2.4/pixi.min.js";
-		const PIXI_CDN_ALT = "https://cdn.jsdelivr.net/npm/pixi.js@7.2.4/dist/pixi.min.js";
+		// 优先用随网站一起导出的；单文件导出和旧版导出的网站里没有，才从 CDN 加载
+		const sources = [
+			`${Shared.libFolderName}/${Shared.scriptsFolderName}/${Shared.pixiFileName}`,
+			"https://pixijs.download/v7.2.4/pixi.min.js",
+			"https://cdn.jsdelivr.net/npm/pixi.js@7.2.4/dist/pixi.min.js",
+		];
 
-		const loadScript = (url: string, onSuccess: () => void, onError: () => void) => {
+		const loadNext = () => {
+			const url = sources.shift();
+			if (!url) {
+				console.error("Failed to load PIXI.js");
+				return;
+			}
 			const script = document.createElement("script");
 			script.src = url;
-			script.onload = onSuccess;
-			script.onerror = onError;
+			script.onload = callback;
+			script.onerror = loadNext;
 			document.head.appendChild(script);
 		};
-
-		loadScript(PIXI_CDN, callback, () => {
-			// Fallback CDN
-			loadScript(PIXI_CDN_ALT, callback, () => {
-				console.error("Failed to load PIXI.js from CDN");
-			});
-		});
+		loadNext();
 	}
 
 	/* ------ Lifecycle ------ */

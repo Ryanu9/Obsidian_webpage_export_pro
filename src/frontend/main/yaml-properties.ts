@@ -1,4 +1,5 @@
-import { DocumentType, WebpageData } from "src/shared/website-data";
+import { DocumentType } from "src/shared/website-data";
+import { SitePageData } from "src/shared/site-index";
 import {
     createYamlProperties,
     getDisplayedTags,
@@ -14,7 +15,7 @@ export class YamlProperties {
 
     constructor() { }
 
-    public parseAndDisplayYamlProperties(documentData: WebpageData, container: HTMLElement): void {
+    public parseAndDisplayYamlProperties(documentData: SitePageData, container: HTMLElement): void {
         YamlProperties.initDelegation();
 
         // 新版导出已在页面里生成了属性栏，交互由事件委托处理，这里不用再生成

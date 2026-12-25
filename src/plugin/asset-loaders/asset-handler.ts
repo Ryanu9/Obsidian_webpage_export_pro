@@ -1,4 +1,5 @@
 import simWorkerJS from "src/frontend/graph-view/graph-sim-worker.txt.js";
+import pixiJS from "src/assets/pixi.txt.js";
 import webpageStyles from "src/assets/plugin-styles.txt.css";
 import deferredJS from "src/assets/deferred.txt.js";
 import deferredCSS from "src/assets/deferred.txt.css";
@@ -102,6 +103,7 @@ export class AssetHandler
 	// scripts
 	public static websiteJS: WebsiteJS;
 	public static simWorkerJS: AssetLoader;
+	public static pixiJS: AssetLoader;
 	public static deferredJS: AssetLoader;
 	public static themeLoadJS: AssetLoader;
 	 
@@ -138,6 +140,8 @@ export class AssetHandler
 		this.websiteStyles = new AssetLoader("main-styles.css", webpageStyles, null, AssetType.Style, InlinePolicy.AutoHead, true, Mutability.Static, LoadMethod.Default, 4);
 		this.deferredCSS = new AssetLoader("deferred.css", deferredCSS, null, AssetType.Style, InlinePolicy.InlineHead, true, Mutability.Static, LoadMethod.Defer, -1000);
 		this.simWorkerJS = new AssetLoader("graph-sim-worker.js", simWorkerJS, null, AssetType.Script, InlinePolicy.AutoHead, true, Mutability.Static);
+		// 图谱的绘图库，由前端在显示图谱时加载，见 graph-worker-helper.ts 的 ensurePixiLoaded
+		this.pixiJS = new AssetLoader(Shared.pixiFileName, pixiJS, null, AssetType.Script, InlinePolicy.Download, false, Mutability.Static);
 		this.deferredJS = new AssetLoader("deferred.js", deferredJS, null, AssetType.Script, InlinePolicy.InlineHead, true, Mutability.Static, LoadMethod.Defer, -1000);
 		this.themeLoadJS = new AssetLoader("theme-load.js", themeLoadJS, null, AssetType.Script, InlinePolicy.Inline, true, Mutability.Static, LoadMethod.Defer);
 		this.favicon = new Favicon();
@@ -208,8 +212,11 @@ export class AssetHandler
 	{
 		if (!options.graphViewOptions.enabled)
 		{
-			downloads = downloads.filter(asset => ![this.simWorkerJS].includes(asset));
+			downloads = downloads.filter(asset => ![this.simWorkerJS, this.pixiJS].includes(asset));
 		}
+
+		// 合并成单个文件时不带绘图库（会让文件大 0.6 MB），前端改从 CDN 加载
+		if (options.combineAsSingleFile) downloads = downloads.filter(asset => asset != this.pixiJS);
 
 		if (!options.includeCSS) 
 		{
@@ -253,8 +260,8 @@ export class AssetHandler
 		}
 		if (options.inlineJS)
 		{
-			// keep sim worker as downloaded always (it cannot be inlined)
-			downloads = downloads.filter(asset => asset.type != AssetType.Script || asset.filename == this.simWorkerJS.filename);
+			// keep sim worker and pixi as downloaded always (they are loaded by path at runtime and cannot be inlined)
+			downloads = downloads.filter(asset => asset.type != AssetType.Script || [this.simWorkerJS.filename, this.pixiJS.filename].includes(asset.filename));
 		}
 		if (options.inlineCSS)
 		{

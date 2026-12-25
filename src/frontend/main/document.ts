@@ -1,4 +1,5 @@
-import { WebpageData, DocumentType } from "src/shared/website-data";
+import { DocumentType } from "src/shared/website-data";
+import { SitePageData } from "src/shared/site-index";
 import { Shared } from "src/shared/shared";
 import { BacklinkList } from "./backlinks";
 import { Callout } from "./callouts";
@@ -38,7 +39,7 @@ export class WebpageDocument {
 	public sizerEl: HTMLElement | undefined;
 	public footerEl: HTMLElement;
 	public headerEl: HTMLElement;
-	public info: WebpageData;
+	public info: SitePageData;
 
 	public sourceHtml: Document;
 	private codeBlockManager: CodeBlockManager | undefined;
@@ -88,7 +89,7 @@ export class WebpageDocument {
 		if (origin == "null") origin = "file://";
 
 		// load webpage data
-		this.info = ObsidianSite.getWebpageData(this.pathname) as WebpageData;
+		this.info = ObsidianSite.getWebpageData(this.pathname) as SitePageData;
 		if (!this.info && !ObsidianSite.metadata.ignoreMetadata) {
 			new Notice("This page does not exist yet.");
 			console.warn("This page does not exist yet.", this.pathname);

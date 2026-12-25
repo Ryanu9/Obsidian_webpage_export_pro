@@ -6,10 +6,10 @@ import { WebpageDocument as ObsidianDocument } from "./document";
 import {
 	DocumentType,
 	FileData,
-	WebpageData,
 	WebsiteData,
 	WebsiteOptions,
 } from "src/shared/website-data";
+import { fromSiteIndex, SiteData, SitePageData } from "src/shared/site-index";
 import { GraphView } from "./graph-view";
 import { Notice } from "./notifications";
 import { Theme } from "./theme";
@@ -57,7 +57,7 @@ export class ObsidianWebsite {
 
 	public isLoaded: boolean = false;
 	public isHttp: boolean = window.location.protocol != "file:";
-	public metadata: WebsiteData;
+	public metadata: SiteData;
 	public theme: Theme;
 	public fileTree: Tree | undefined = undefined;
 	public outlineTree: Tree | undefined = undefined;
@@ -112,7 +112,7 @@ export class ObsidianWebsite {
 		void this.whenDomAndStylesReady().then(start);
 
 		if (this.isHttp) {
-			this.metadata = (await this.loadWebsiteData()) as WebsiteData;
+			this.metadata = (await this.loadWebsiteData()) as SiteData;
 			if (!this.metadata) {
 				console.error("Failed to load website data.");
 				return;
@@ -136,7 +136,7 @@ export class ObsidianWebsite {
 
 	private async onInit() {
 		if (!this.isHttp) {
-			this.metadata = (await this.loadWebsiteData()) as WebsiteData;
+			this.metadata = (await this.loadWebsiteData()) as SiteData;
 			if (!this.metadata) {
 				console.error("Failed to load website data.");
 				this.metadata = new WebsiteData();
@@ -850,7 +850,7 @@ export class ObsidianWebsite {
 			return this.document;
 		}
 
-		const data = ObsidianSite.getWebpageData(url) as WebpageData;
+		const data = ObsidianSite.getWebpageData(url);
 		if (!data) {
 			new Notice("This page does not exist yet.");
 			console.warn("Page does not exist", url);
@@ -871,15 +871,16 @@ export class ObsidianWebsite {
 			return;
 		}
 
-		// Update meta tags
+		// Update meta tags. 简介、作者和封面图不在站点索引里，直接沿用目标页面自己的
+		const metaOf = (name: string) => page.sourceHtml.querySelector(`meta[name="${name}"], meta[property="${name}"]`)?.getAttribute("content") ?? "";
 		document.title = page.title;
 		this.updateMetaTag("pathname", page.pathname);
-		this.updateMetaTag("description", page.info?.description || "");
-		this.updateMetaTag("author", page.info?.author || "");
+		this.updateMetaTag("description", metaOf("description"));
+		this.updateMetaTag("author", metaOf("author"));
 		this.updateMetaTag("og:title", page.title);
-		this.updateMetaTag("og:description", page.info?.description || "");
+		this.updateMetaTag("og:description", metaOf("og:description"));
 		this.updateMetaTag("og:url", window.location.href);
-		this.updateMetaTag("og:image", page.info?.coverImageURL || "");
+		this.updateMetaTag("og:image", metaOf("og:image"));
 
 		this.document = page;
 
@@ -1016,16 +1017,13 @@ export class ObsidianWebsite {
 		}
 	}
 
-	private async loadWebsiteData(): Promise<WebsiteData | undefined> {
+	private async loadWebsiteData(): Promise<SiteData | undefined> {
 		if (this.isHttp) {
 			try {
-				const dataReq = await fetch(
-					Shared.libFolderName + "/metadata.json"
-				);
-				if (dataReq.ok) {
-					const jsonStr = await dataReq.text();
-					return WebsiteData.fromJSON(jsonStr);
-				}
+				let dataReq = await fetch(Shared.libFolderName + "/" + Shared.siteIndexFileName);
+				// 旧版插件导出的网站没有精简索引
+				if (!dataReq.ok) dataReq = await fetch(Shared.libFolderName + "/" + Shared.metadataFileName);
+				if (dataReq.ok) return fromSiteIndex(await dataReq.text());
 			} catch (e) {
 				console.error("Failed to load website metadata.", e);
 				new Notice("Failed to load website metadata.");
@@ -1129,16 +1127,18 @@ export class ObsidianWebsite {
 		// Body-level link delegation is initialized by document links; the expensive file-tree link
 		// state scan can wait for Tree construction. Plain anchors still work before this finishes.
 
-		this.scheduleIdle(() => {
-			if (this.fileTree || !fileTreeEl.isConnected) return;
-			this.fileTree = new Tree(fileTreeEl);
+		this.scheduleIdle(() => this.buildFileTree(fileTreeEl), 1200);
+	}
 
-			const activePath = this.document?.pathname;
-			if (activePath) {
-				this.fileTree.findByPath(activePath)?.setActive();
-				this.fileTree.revealPath(activePath);
-			}
-		}, 1200);
+	private buildFileTree(fileTreeEl: HTMLElement) {
+		if (this.fileTree || !fileTreeEl.isConnected) return;
+		this.fileTree = new Tree(fileTreeEl);
+
+		const activePath = this.document?.pathname;
+		if (activePath) {
+			this.fileTree.findByPath(activePath)?.setActive();
+			this.fileTree.revealPath(activePath);
+		}
 	}
 
 	private initDeferredFileTreeInclude(leftSidebarEl: HTMLElement | null) {
@@ -1152,9 +1152,9 @@ export class ObsidianWebsite {
 		leftSidebarEl?.addEventListener("focusin", loadFileTree, { once: true });
 		document.querySelector("#search-container input")?.addEventListener("focus", loadFileTree, { once: true });
 
-		window.setTimeout(() => {
-			this.scheduleIdle(loadFileTree, 2500);
-		}, 1500);
+		// 侧栏展开着就马上加载，否则左边会空着一块；手机上侧栏收着，等页面忙完再加载
+		if (leftSidebarEl && !leftSidebarEl.classList.contains("is-collapsed")) loadFileTree();
+		else window.setTimeout(() => this.scheduleIdle(loadFileTree, 2500), 1500);
 	}
 
 	private getDeferredFileTreeInclude(): HTMLLinkElement | null {
@@ -1175,8 +1175,10 @@ export class ObsidianWebsite {
 				await loadIncludes?.();
 			}
 
+			// 看得见的话插入后立刻建好，中间不留空档，否则会先闪一下还没展开到当前页面的样子
 			const fileTreeEl = document.querySelector("#file-explorer") as HTMLElement | null;
-			this.initFileTreeDeferred(fileTreeEl);
+			if (fileTreeEl?.offsetParent) this.buildFileTree(fileTreeEl);
+			else this.initFileTreeDeferred(fileTreeEl);
 		})().catch((e) => {
 			console.error("Failed to load deferred file tree:", e);
 			this.fileTreeInitPromise = undefined;
@@ -1235,15 +1237,15 @@ export class ObsidianWebsite {
 		return JSON.parse(decodeURI(atob(el.getAttribute("value") ?? "")));
 	}
 
-	private cachedWebpageDataMap: Map<string, WebpageData> = new Map();
-	public getWebpageData(url: string): WebpageData | undefined {
+	private cachedWebpageDataMap: Map<string, SitePageData> = new Map();
+	public getWebpageData(url: string): SitePageData | undefined {
 		if (!this.isHttp) {
 			if (this.cachedWebpageDataMap.has(url)) {
-				return this.cachedWebpageDataMap.get(url) as WebpageData;
+				return this.cachedWebpageDataMap.get(url);
 			} else {
 				const data = this.getLocalDataFromId(
 					LinkHandler.getFileDataIdFromURL(url)
-				) as WebpageData;
+				) as SitePageData;
 				this.cachedWebpageDataMap.set(url, data);
 				return data;
 			}
@@ -1273,13 +1275,7 @@ export class ObsidianWebsite {
 			}
 		}
 
-		if (this.metadata) {
-			const data = this.metadata.fileInfo[url];
-			if (data) {
-				return data;
-			}
-		}
-
+		// 通过 http 访问时文件都直接下载，索引里没有单个文件的数据
 		return {} as FileData;
 	}
 

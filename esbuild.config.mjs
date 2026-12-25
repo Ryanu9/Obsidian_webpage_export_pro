@@ -111,6 +111,7 @@ await esbuild.build({
     '.svg': 'text',
     '.wasm': 'binary',
     '.png': 'binary',
+    '.woff2': 'binary',
   },
   banner: {
     js: banner,
