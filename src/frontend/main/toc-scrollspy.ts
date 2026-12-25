@@ -1,13 +1,20 @@
 import { findScrollParent, getSection } from "./scroll-utils";
 import { Tree, TreeItem } from "./trees";
 
+function decodeHash(hash: string): string {
+    try {
+        return decodeURIComponent(hash.replace(/^#/, ""));
+    } catch {
+        return ""; // 不是有效的百分号编码
+    }
+}
+
 export class TocScrollSpy {
     /** 滚动时更新目录的最短间隔（毫秒）。快速滚动时每帧都会经过标题，逐个高亮既看不清又拖慢滚动 */
     private static readonly SYNC_INTERVAL = 100;
 
     private headings: { id: string; element: HTMLElement; section: HTMLElement }[] = [];
     private scrollRoot: HTMLElement | null = null;
-    private indicatorEl: HTMLElement | null = null;
     private currentPathname = "";
     private pendingScrollFrame: number | null = null;
     private pendingUpdateFrame: number | null = null;
@@ -16,17 +23,57 @@ export class TocScrollSpy {
     /** 目录的展开状态对应哪一项，没变就不用重新展开、收起 */
     private expandedFor: TreeItem | null = null;
     private updateToken = 0;
-    private static stylesInjected = false;
+    /** 正在跳往（或刚跳到）的标题。滚动动画会经过很多标题，跳转期间目录只认目标，直到读者自己滚动 */
+    private jumpTarget: { doc: unknown; id: string; arrived?: boolean } | null = null;
 
     constructor() {
-        this.injectStyles();
+        // 带锚点打开页面时由浏览器自己滚动过去，这里只记下目标，等目录准备好再选中（见 updateHeadings）
+        const hash = decodeHash(window.location.hash);
+        if (hash) this.jumpTarget = { doc: null, id: hash };
 
-        // 滚动事件不冒泡，用捕获监听；页面切换后正文元素会换掉，监听加在 document 上就不用重新绑定
+        // 页面切换后目录和正文元素都会换掉，监听加在 document 上就不用重新绑定。滚动事件不冒泡，用捕获监听
         document.addEventListener("scroll", (event) => {
+            const target = event.target as Node;
             const heading = this.headings[0]?.element;
-            if (heading && (event.target as Node).contains(heading)) this.scheduleSync();
+            if (target === this.listEl) this.updateOverflowFade();
+            else if (heading && target.contains(heading)) this.scheduleSync();
         }, { capture: true, passive: true });
         window.addEventListener("resize", () => this.scheduleSync());
+
+        const releaseJump = (event: Event) => {
+            if (!(event.target as Element).closest?.(".sidebar")) this.jumpTarget = null;
+        };
+        for (const type of ["wheel", "touchmove", "pointerdown"]) {
+            document.addEventListener(type, releaseJump, { capture: true, passive: true });
+        }
+        document.addEventListener("keydown", (event) => {
+            if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) this.jumpTarget = null;
+        }, { capture: true });
+
+        // 目录标题栏自己的点击处理会先收起或展开目录，冒泡到这里时再更新渐隐
+        document.addEventListener("click", (event) => {
+            if ((event.target as Element).closest?.("#outline .feature-header")) this.updateOverflowFade();
+        });
+
+        // 一行放不下的标题，悬浮时用系统提示显示全文
+        document.addEventListener("pointerover", (event) => {
+            const itemEl = (event.target as Element).closest?.<HTMLElement>("#outline .tree-item-self");
+            const innerEl = itemEl?.querySelector<HTMLElement>(".tree-item-inner");
+            if (!itemEl || !innerEl) return;
+            if (innerEl.scrollWidth > innerEl.clientWidth) itemEl.title = innerEl.textContent?.trim() ?? "";
+            else itemEl.removeAttribute("title");
+        }, { passive: true });
+    }
+
+    /** 目录里滚动的部分，不含标题栏 */
+    private get listEl(): HTMLElement | null {
+        return document.querySelector<HTMLElement>("#outline > .tree-items");
+    }
+
+    /** 即将滚动到某个标题：目录立即选中它，不跟着滚动动画一路扫过去 */
+    public jumpTo(doc: unknown, id: string): void {
+        this.jumpTarget = { doc, id };
+        if (this.headings.some((h) => h.id === id)) this.syncActiveHeading();
     }
 
     public updateHeadings(): void {
@@ -45,6 +92,7 @@ export class TocScrollSpy {
         this.headings = [];
 
         if (!doc) return;
+        if (this.jumpTarget?.doc === null) this.jumpTarget.doc = doc;
 
         this.currentPathname = doc.pathname || "";
 
@@ -59,9 +107,9 @@ export class TocScrollSpy {
                 if (token !== this.updateToken) return;
 
                 this.initHeadings(doc);
-                this.createIndicator();
                 this.syncActiveHeading();
-                this.updateOverflowGradients();
+                this.updateOverflowFade();
+                this.updateBacklinksFade();
             });
         });
     }
@@ -93,42 +141,64 @@ export class TocScrollSpy {
     private syncActiveHeading(): void {
         this.lastSync = performance.now();
 
-        const activeId = this.findActiveHeading();
-        if (!activeId) {
-            this.hideIndicator();
-            return;
-        }
-
-        this.activateTocItem(activeId);
+        const jumpId = this.getJumpId();
+        const activeId = jumpId ?? this.findActiveHeading();
+        if (activeId) this.activateTocItem(activeId, jumpId !== null);
     }
 
-    /** 当前所在的标题：视口上部 20% 里的第一个标题；那里没有标题时，取最后一个已经滚过去的 */
+    private getJumpId(): string | null {
+        const jump = this.jumpTarget;
+        if (!jump || jump.doc !== (window as any).ObsidianSite?.document) return null;
+        const heading = this.headings.find((h) => h.id === jump.id);
+        if (!heading) return null;
+
+        // 到过目标、目标又离开了视口，说明页面被别的方式滚走了（如返回顶部），恢复按位置判断
+        const rect = heading.section.getBoundingClientRect();
+        const isVisible = rect.bottom > 0 && rect.top < window.innerHeight;
+        if (jump.arrived && !isVisible) {
+            this.jumpTarget = null;
+            return null;
+        }
+        jump.arrived = isVisible;
+        return jump.id;
+    }
+
+    /**
+     * 当前所在的标题：最后一个越过判定线的标题；都没越过（页面顶部）时取第一个。
+     * 判定线平时在视口上部，接近页面末尾时逐渐移到底部，否则末尾几个小节滚不到顶部，永远轮不到高亮。
+     */
     private findActiveHeading(): string | null {
+        const root = this.scrollRoot ?? document.documentElement;
         const top = this.scrollRoot?.getBoundingClientRect().top ?? 0;
-        const activeBottom = window.innerHeight * 0.2;
-        let lastPassedId: string | null = null;
+        const height = root.clientHeight;
+        const maxScroll = root.scrollHeight - height;
+        const endZone = Math.min(height * 0.85, maxScroll);
+        const endProgress = endZone > 0 ? Math.max(0, 1 - (maxScroll - root.scrollTop) / endZone) : 0;
+        const line = top + height * (0.15 + 0.85 * endProgress);
+        let activeId: string | null = null;
 
         // 标题按文档顺序排列
         for (const { id, element, section } of this.headings) {
-            // 先看所在段落，段落进入上部区域了才读标题本身：读取屏幕外标题的位置会强制它排版
+            // 先看所在段落，段落在视口里才读标题本身：读取屏幕外标题的位置会强制它排版
             const sectionRect = section.getBoundingClientRect();
-            if (sectionRect.top >= activeBottom) break;
+            if (sectionRect.height === 0) continue; // 折叠起来的标题
+            if (sectionRect.top > line) break;
             if (sectionRect.bottom > top) {
                 const rect = element.getBoundingClientRect();
-                if (rect.height === 0) continue; // 折叠起来的标题
-                if (rect.top >= activeBottom) break;
-                if (rect.bottom > top) return id;
+                if (rect.height === 0) continue;
+                if (rect.top > line) break;
             }
-            lastPassedId = id;
+            activeId = id;
         }
 
-        return lastPassedId;
+        return activeId ?? this.headings[0]?.id ?? null;
     }
 
-    private activateTocItem(activeId: string): void {
+    private activateTocItem(activeId: string, isJump: boolean): void {
         const site = (window as any).ObsidianSite;
         const outlineTree = site?.outlineTree as Tree;
-        if (!outlineTree?.rootEl) return;
+        const listEl = this.listEl;
+        if (!outlineTree || !listEl) return;
 
         // 查找对应的 TOC 项
         const item = this.findTocItem(outlineTree, activeId);
@@ -137,13 +207,18 @@ export class TocScrollSpy {
         const isNew = item !== outlineTree.activeItem;
         if (isNew) item.setActive();
 
-        if (this.expandedFor !== item) {
-            this.syncExpansion(outlineTree, item);
-            this.expandedFor = item;
-        }
-        this.updateIndicator(outlineTree.rootEl, item);
+        if (this.expandedFor === item) return;
 
-        if (isNew) this.scrollTocIntoView(outlineTree.rootEl, item);
+        const before = item.selfEl.getBoundingClientRect();
+        this.syncExpansion(outlineTree, item);
+        this.expandedFor = item;
+
+        if (isJump && before.height > 0) {
+            // 其它分支收起后，刚点的这一项会移走；滚动目录让它留在鼠标下面
+            listEl.scrollTop += item.selfEl.getBoundingClientRect().top - before.top;
+        }
+        this.updateOverflowFade();
+        this.scrollTocIntoView(listEl, item, isJump ? 0.1 : 0.2);
     }
 
     private findTocItem(tree: Tree, id: string): TreeItem | null {
@@ -201,32 +276,7 @@ export class TocScrollSpy {
         tree.restoreAnimationLength();
     }
 
-    private createIndicator(): void {
-        const outline = document.querySelector("#outline");
-        if (!outline) return;
-
-        outline.querySelector(".outline-indicator")?.remove();
-        this.indicatorEl = document.createElement("div");
-        this.indicatorEl.className = "outline-indicator";
-        outline.appendChild(this.indicatorEl);
-    }
-
-    private updateIndicator(container: HTMLElement, item: TreeItem): void {
-        if (!this.indicatorEl) return;
-
-        const containerRect = container.getBoundingClientRect();
-        const selfRect = item.selfEl.getBoundingClientRect();
-
-        this.indicatorEl.style.display = "block";
-        this.indicatorEl.style.top = `${selfRect.top - containerRect.top + container.scrollTop}px`;
-        this.indicatorEl.style.height = `${selfRect.height}px`;
-    }
-
-    private hideIndicator(): void {
-        if (this.indicatorEl) this.indicatorEl.style.display = "none";
-    }
-
-    private scrollTocIntoView(container: HTMLElement, item: TreeItem): void {
+    private scrollTocIntoView(container: HTMLElement, item: TreeItem, marginRatio: number): void {
         if (this.pendingScrollFrame) cancelAnimationFrame(this.pendingScrollFrame);
 
         this.pendingScrollFrame = requestAnimationFrame(() => {
@@ -234,7 +284,7 @@ export class TocScrollSpy {
             const itemRect = item.itemEl.getBoundingClientRect();
 
             // 只有当项目在舒适区外时才滚动
-            const margin = containerRect.height * 0.2;
+            const margin = containerRect.height * marginRatio;
             const isOutside =
                 itemRect.top < containerRect.top + margin ||
                 itemRect.bottom > containerRect.bottom - margin;
@@ -248,257 +298,20 @@ export class TocScrollSpy {
         });
     }
 
-    private updateOverflowGradients(): void {
-        const outline = document.querySelector("#outline") as HTMLElement;
-        if (outline) {
-            const isOverflowing = outline.scrollHeight > outline.clientHeight + 10;
-            outline.classList.toggle("gradient-active", isOverflowing);
-        }
+    /** 目录上下还有没显示出来的内容时，边缘渐隐 */
+    private updateOverflowFade(): void {
+        const listEl = this.listEl;
+        if (!listEl) return;
+        const { scrollTop, scrollHeight, clientHeight } = listEl;
+        listEl.classList.toggle("can-scroll-up", scrollTop > 2);
+        listEl.classList.toggle("can-scroll-down", scrollHeight - clientHeight - scrollTop > 2);
+    }
 
+    private updateBacklinksFade(): void {
         const backlinkContent = document.querySelector("#backlinks .backlinks-content") as HTMLElement;
         if (backlinkContent) {
             const isOverflowing = backlinkContent.scrollHeight > backlinkContent.clientHeight + 10;
             backlinkContent.classList.toggle("gradient-active", isOverflowing);
         }
-    }
-
-    private injectStyles(): void {
-        if (TocScrollSpy.stylesInjected) return;
-        TocScrollSpy.stylesInjected = true;
-
-        const style = document.createElement("style");
-        style.id = "toc-scrollspy-styles";
-        style.textContent = `
-            /* ====== Outline (TOC) — Chirpy style ====== */
-            #outline {
-                position: relative;
-                display: flex;
-                flex-direction: column;
-                overflow-y: auto;
-                min-height: 1.4rem;
-                border-bottom: none !important;
-            }
-            #outline.is-collapsed {
-                flex: 0 0 auto;
-                overflow-y: visible;
-            }
-
-            /* Remove divider between outline and graph */
-            #outline, #backlinks {
-                border-bottom: none !important;
-            }
-
-            /* Continuous left border on top-level tree items */
-            #outline > .tree-item {
-                border-left: 1px solid var(--background-modifier-border);
-                margin: 0;
-            }
-
-            /* Flatten nested tree — remove all child indentation from DOM nesting */
-            #outline .tree-item-children {
-                border-left: none !important;
-                margin-left: 0 !important;
-                padding-left: 0 !important;
-            }
-            #outline .tree-item-children::before,
-            #outline .tree-item-children::after,
-            #outline .tree-item::before,
-            #outline .tree-item::after {
-                display: none !important;
-                border: none !important;
-            }
-
-            /* Hide collapse icons and tree icons */
-            #outline .collapse-icon { display: none !important; }
-            #outline .tree-collapse-all { display: none !important; }
-            #outline .tree-icon { display: none !important; }
-
-            /* Active indicator bar — slides to highlight active item */
-            .outline-indicator {
-                position: absolute;
-                left: 0;
-                width: 2px;
-                background-color: var(--interactive-accent);
-                border-radius: 2px;
-                transition: top 0.15s ease-out, height 0.15s ease-out, opacity 0.15s ease-out;
-                z-index: 1;
-                pointer-events: none;
-            }
-
-            /* TOC items — no per-item border, uses container border */
-            #outline .tree-item-self {
-                position: relative;
-                display: flex !important;
-                align-items: center;
-                background-color: transparent !important;
-                color: var(--text-muted);
-                transition: 0.2s ease color;
-                padding: 0.15rem 0 0.15rem 0.75rem !important;
-                border: none !important;
-            }
-
-            #outline .tree-item-inner {
-                display: block !important;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                flex: 1;
-                line-height: 1.6;
-                padding: 0;
-                font-size: 0.9rem;
-                font-weight: 400;
-                text-decoration: none;
-            }
-
-            /* Depth-based indentation */
-            #outline .tree-item[data-depth="1"] > .tree-item-self { padding-left: 0.75rem !important; }
-            #outline .tree-item[data-depth="2"] > .tree-item-self { padding-left: 1.5rem !important; }
-            #outline .tree-item[data-depth="3"] > .tree-item-self { padding-left: 2.25rem !important; }
-            #outline .tree-item[data-depth="4"] > .tree-item-self { padding-left: 3rem !important; }
-            #outline .tree-item[data-depth="5"] > .tree-item-self { padding-left: 3.75rem !important; }
-            #outline .tree-item[data-depth="6"] > .tree-item-self { padding-left: 4.5rem !important; }
-
-            /* Hovered item */
-            #outline .tree-item-self:hover {
-                color: var(--text-normal);
-            }
-
-            /* Active (in-view) item — Chirpy blue highlight */
-            #outline .tree-item-self.is-active {
-                color: var(--interactive-accent) !important;
-                background: none !important;
-            }
-            #outline .tree-item-self.is-active .tree-item-inner {
-                font-weight: 600;
-            }
-
-            /* Light mode: darker non-active text + vivid blue for active */
-            body.theme-light #outline .tree-item-self {
-                color: #666 !important;
-            }
-            body.theme-light #outline .tree-item-self:hover {
-                color: #333 !important;
-            }
-            body.theme-light #outline .tree-item-self.is-active {
-                color: #0969da !important;
-            }
-            body.theme-light .outline-indicator {
-                background-color: #0969da;
-            }
-
-            /* ---- Feature header — Chirpy style ---- */
-            #outline .feature-header {
-                background-color: transparent;
-                border: none !important;
-                text-align: left;
-                cursor: pointer;
-                padding: 0;
-                display: flex;
-                align-items: center;
-                margin-bottom: 0.5rem;
-            }
-
-            #outline .feature-header .feature-title {
-                font-size: 1rem !important;
-                font-weight: 700 !important;
-                margin: 0 !important;
-                margin-right: 0 !important;
-                display: inline-block;
-                color: var(--dark, var(--text-normal)) !important;
-                flex-grow: 0 !important;
-                flex-shrink: 0;
-            }
-
-            /* Fold chevron icon */
-            #outline .feature-header .fold {
-                margin-left: 0.3rem;
-                transition: transform 0.3s ease;
-                opacity: 0.8;
-                width: 18px;
-                height: 18px;
-                flex-shrink: 0;
-            }
-
-            #outline.is-collapsed .feature-header .fold {
-                transform: rotateZ(-90deg);
-            }
-
-            /* Collapse content */
-            #outline.is-collapsed > :not(.feature-header) {
-                display: none !important;
-            }
-
-            /* ====== Overflow gradient ====== */
-            #outline.tree-container.gradient-active,
-            #backlinks .backlinks-content.gradient-active {
-                mask-image: linear-gradient(to bottom, black calc(100% - 50px), transparent 100%);
-                -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 50px), transparent 100%);
-            }
-
-            /* ====== Backlinks — Quartz exact match ====== */
-            #backlinks {
-                margin-top: 1rem;
-            }
-
-            #backlinks .feature-header {
-                padding: 0;
-                margin: 0;
-                border-bottom: none !important;
-            }
-
-            #backlinks .feature-header .feature-title {
-                font-size: 1rem !important;
-                font-weight: 700 !important;
-                margin: 0 !important;
-                color: var(--dark, var(--text-normal)) !important;
-            }
-
-            #backlinks .backlinks-content {
-                list-style: none;
-                padding: 0;
-                margin: 0.5rem 0;
-            }
-
-            /* Hide backlink icons — Quartz uses plain text links */
-            #backlinks .backlink-icon {
-                display: none !important;
-            }
-
-            /* Backlink links — Quartz internal link style */
-            #backlinks a.backlink {
-                display: block !important;
-                padding: 0 !important;
-                gap: 0 !important;
-                background-color: transparent !important;
-                color: var(--text-accent) !important;
-                text-decoration: none !important;
-                line-height: 1.8;
-                border-radius: 0 !important;
-                font-size: 0.95rem;
-                font-weight: 500;
-            }
-
-            #backlinks a.backlink:hover {
-                background-color: transparent !important;
-                text-decoration: none !important;
-                opacity: 0.7;
-            }
-
-            #backlinks .backlink-title {
-                display: inline;
-                font-weight: 600;
-                margin-left: 1em;
-            }
-
-            #backlinks .backlinks-empty-message {
-                color: var(--text-muted);
-                font-size: 0.9rem;
-                font-style: normal;
-                text-align: left;
-                padding: 0;
-                opacity: 0.5;
-            }
-        `;
-        document.head.appendChild(style);
     }
 }

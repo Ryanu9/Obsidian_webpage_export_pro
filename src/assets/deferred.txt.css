@@ -388,6 +388,11 @@ body.sidebar-loaded .sidebar .leaf-content > * {
     padding-bottom: calc(var(--sidebar-margin) / 2);
 }
 
+/* 图谱自己有边框，下面不用再加分隔线 */
+.sidebar .leaf-content > .graph-view-wrapper.graph-view-wrapper {
+    border-bottom: none;
+}
+
 body.floating-sidebars .sidebar {
     position: absolute;
 }

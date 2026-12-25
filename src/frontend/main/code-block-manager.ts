@@ -12,6 +12,12 @@ interface CodeBlockManagerOptions {
 }
 
 export class CodeBlockManager {
+    /**
+     * 一批处理多少个代码块。不宜太少：每往正文里插一次元素，主题里的 :has() 规则都会让浏览器重算整页样式，
+     * 这个开销和一批有多少个代码块关系不大。
+     */
+    private static readonly BATCH_SIZE = 20;
+
     private containerEl: HTMLElement;
     private options: CodeBlockManagerOptions;
     private processedContainers: HTMLElement[] = [];
@@ -149,13 +155,12 @@ export class CodeBlockManager {
 
     /**
      * 快速滚动时，等代码块接近视口再处理是来不及的，读者会看到它从纯文本变成带工具栏的样子。
-     * 所以首屏显示后就趁空闲把剩下的都处理好。每批数量不宜太少：每往正文里插一次元素，
-     * 主题里的 :has() 规则都会让浏览器重算整页样式，这个开销和一批有多少个代码块关系不大。
+     * 所以首屏显示后就趁空闲把剩下的都处理好。
      */
     private processRestInBackground(onAllProcessed: () => void) {
         this.backgroundWork = new IdleWork(() => {
             if (this.disposed) return false;
-            this.prepareCodeBlocks(this.takePending(this.pendingPreElements.slice(0, 20)));
+            this.prepareCodeBlocks(this.takePending(this.pendingPreElements.slice(0, CodeBlockManager.BATCH_SIZE)));
             if (this.pendingPreElements.length > 0) return true;
             onAllProcessed();
             return false;
@@ -283,9 +288,9 @@ export class CodeBlockManager {
     private processPendingCodeBlocks() {
         if (this.disposed) return;
 
-        // 每帧处理一小批，剩下的留到下一帧，避免长文章一次处理太多造成掉帧。
+        // 每帧处理一批，剩下的留到下一帧，避免长文章一次处理太多造成掉帧。
         // 这里不再逐个复查是否仍在视口附近：入队的代码块本来就离视口不远，处理掉也不浪费。
-        const batch = this.queuedPreElements.splice(0, 6);
+        const batch = this.queuedPreElements.splice(0, CodeBlockManager.BATCH_SIZE);
         batch.forEach(pre => this.queuedPreElementSet.delete(pre));
         this.prepareCodeBlocks(batch.filter(pre => pre.isConnected));
 

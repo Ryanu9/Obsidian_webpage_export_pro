@@ -179,7 +179,7 @@ export class ObsidianWebsite {
 
 		this.initFileTreeDeferred(fileTreeEl);
 		if (outlineTreeEl) {
-			this.outlineTree = new Tree(outlineTreeEl, 1);
+			this.outlineTree = this.createOutlineTree(outlineTreeEl);
 		}
 		if (leftSidebarEl) this.leftSidebar = new Sidebar(leftSidebarEl);
 		if (rightSidebarEl) this.rightSidebar = new Sidebar(rightSidebarEl);
@@ -628,9 +628,25 @@ export class ObsidianWebsite {
 
 		this.leftSidebar && (this.leftSidebar.collapsed = true);
 		this.rightSidebar && (this.rightSidebar.collapsed = true);
+		this.syncMobileTocActive();
 		document.body.classList.add("toc-open");
 		this.mobileTocToggleEl?.setAttribute("aria-expanded", "true");
 		this.mobileTocDrawerEl?.setAttribute("aria-hidden", "false");
+	}
+
+	/** 抽屉里的目录是打开页面时复制的，每次打开都要重新标出当前所在的标题 */
+	private syncMobileTocActive() {
+		const content = this.mobileTocContentEl;
+		const activePath = this.outlineTree?.activeItem?.path;
+		if (!content) return;
+
+		content.querySelectorAll<HTMLElement>(".tree-item-self").forEach((link) => {
+			const isActive = !!activePath && link.getAttribute("href") === activePath;
+			link.classList.toggle("is-active", isActive);
+			if (!isActive) return;
+			const offset = link.getBoundingClientRect().top - content.getBoundingClientRect().top;
+			content.scrollTop += offset - content.clientHeight * 0.3;
+		});
 	}
 
 	private closeMobileToc() {
@@ -1169,13 +1185,24 @@ export class ObsidianWebsite {
 		return this.fileTreeInitPromise;
 	}
 
+	/** 目录条目单独放进一个容器里滚动，标题栏留在外面，目录滚动后也能看到标题、点它收起 */
+	private createOutlineTree(outlineEl: HTMLElement): Tree {
+		if (!outlineEl.querySelector(":scope > .tree-items")) {
+			const items = document.createElement("div");
+			items.className = "tree-items";
+			items.append(...Array.from(outlineEl.querySelectorAll(":scope > .tree-item")));
+			outlineEl.append(items);
+		}
+		return new Tree(outlineEl, 1);
+	}
+
 	private initOutlineTreeDeferred(outlineEl: HTMLElement) {
 		this.outlineTree = undefined;
 		LinkHandler.initializeLinks(outlineEl);
 
 		this.scheduleIdle(() => {
 			if (!outlineEl.isConnected) return;
-			this.outlineTree = new Tree(outlineEl, 1);
+			this.outlineTree = this.createOutlineTree(outlineEl);
 			this.tocScrollSpy?.updateHeadings();
 		}, 600);
 	}
@@ -1199,7 +1226,7 @@ export class ObsidianWebsite {
 		const outlineEl = this.swapInEncryptedOutline();
 		if (!outlineEl) return;
 
-		this.outlineTree = new Tree(outlineEl, 1);
+		this.outlineTree = this.createOutlineTree(outlineEl);
 	}
 
 	public getLocalDataFromId(id: string): any | undefined {

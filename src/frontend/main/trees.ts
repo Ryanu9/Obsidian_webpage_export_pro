@@ -2,6 +2,12 @@ import { DynamicInsertedFeature } from "src/shared/dynamic-inserted-feature";
 import { LinkHandler } from "./links";
 import { slideDown, slideUp } from "./utils";
 
+/** 最外层条目的容器：单独放在 .tree-items 里（见 createOutlineTree），否则就是树本身 */
+function getRootChildrenEl(rootEl: HTMLElement): HTMLElement
+{
+	return rootEl.querySelector<HTMLElement>(":scope > .tree-items") ?? rootEl;
+}
+
 export class TreeItem
 {
 	public itemEl: HTMLElement;
@@ -162,7 +168,7 @@ export class TreeItem
 		this.selfEl = isRoot ? itemEl : itemEl.querySelector(".tree-item-self") as HTMLElement;
 		this.collapseIconEl = isRoot? itemEl : this.selfEl.querySelector(".collapse-icon") as HTMLElement | undefined;
 		this.innerEl = isRoot ? itemEl : this.selfEl.querySelector(".tree-item-inner") as HTMLElement;
-		this.childrenEl = isRoot ? itemEl : itemEl.querySelector(".tree-item-children") as HTMLElement;
+		this.childrenEl = isRoot ? getRootChildrenEl(itemEl) : itemEl.querySelector(".tree-item-children") as HTMLElement;
 
 		const hrefAttr = this.selfEl.getAttribute("href");
 		if (hrefAttr) this.path = hrefAttr;
@@ -387,7 +393,7 @@ export class Tree extends TreeItem
 		super(wrapperEl, undefined, 0, minCollapseDepth);
 
 		this.rootEl = wrapperEl;
-		this.childrenEl = this.rootEl;
+		this.childrenEl = getRootChildrenEl(this.rootEl);
 		this.selfEl = this.rootEl;
 		this.innerEl = this.rootEl;
 

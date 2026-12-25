@@ -120,7 +120,9 @@ export class WebpageDocument {
 	public scrollToHeader(headerId: string) {
 		console.log("Scrolling to header", headerId);
 		const header = this.findHeader((h) => h.id == headerId);
-		if (header) header.scrollTo();
+		if (!header) return;
+		ObsidianSite.tocScrollSpy?.jumpTo(this, headerId);
+		header.scrollTo();
 	}
 
 	private findElements() {

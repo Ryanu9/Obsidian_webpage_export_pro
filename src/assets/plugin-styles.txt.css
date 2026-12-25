@@ -1966,11 +1966,291 @@ body.theme-light #backlinks::-webkit-scrollbar-thumb:hover {
 	display: none;
 }
 
-/* TOC-specific: slightly shorter max-height */
-#outline.tree-container {
+/*#region Outline (table of contents) */
+#outline {
 	position: relative;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	min-height: 1.4rem;
 	max-height: 45vh;
+	padding-bottom: 0;
+	border-bottom: none !important;
 }
+
+/* 只有条目滚动，标题栏留在上面 */
+#outline > .tree-items {
+	--fade-top: 0px;
+	--fade-bottom: 0px;
+	flex: 0 1 auto;
+	min-height: 0;
+	padding-bottom: 12px;
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+	-webkit-mask-image: linear-gradient(to bottom, transparent, black var(--fade-top), black calc(100% - var(--fade-bottom)), transparent);
+	mask-image: linear-gradient(to bottom, transparent, black var(--fade-top), black calc(100% - var(--fade-bottom)), transparent);
+	/* 这两项只要不是 auto，Chrome 就会忽略下面的 ::-webkit-scrollbar，变回带箭头的系统滚动条 */
+	scrollbar-width: auto;
+	scrollbar-color: auto;
+	/* 滚动条的位置一直留着，目录展开、收起时文字不会左右移动 */
+	scrollbar-gutter: stable;
+}
+
+/* 上下还有内容时边缘渐隐，类名由 toc-scrollspy.ts 维护 */
+#outline > .tree-items.can-scroll-up {
+	--fade-top: 24px;
+}
+
+#outline > .tree-items.can-scroll-down {
+	--fade-bottom: 40px;
+}
+
+#outline > .tree-items::-webkit-scrollbar {
+	display: block;
+	width: 5px;
+}
+
+#outline > .tree-items::-webkit-scrollbar-track,
+#outline > .tree-items::-webkit-scrollbar-thumb {
+	border-radius: 5px;
+	background: transparent;
+}
+
+#outline:hover > .tree-items::-webkit-scrollbar-thumb {
+	background-color: color-mix(in srgb, var(--text-muted) 40%, transparent);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+	#outline > .tree-items {
+		scrollbar-width: thin;
+		scrollbar-color: transparent transparent;
+	}
+
+	#outline:hover > .tree-items {
+		scrollbar-color: color-mix(in srgb, var(--text-muted) 40%, transparent) transparent;
+	}
+}
+
+#outline .feature-header {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	margin: 0 0 0.5rem;
+	padding: 0;
+	border: none !important;
+	background-color: transparent;
+	text-align: left;
+	cursor: pointer;
+}
+
+#outline .feature-header .feature-title {
+	display: inline-block;
+	flex-grow: 0 !important;
+	flex-shrink: 0;
+	margin: 0 !important;
+	color: var(--dark, var(--text-normal)) !important;
+	font-size: 1rem !important;
+	font-weight: 700 !important;
+}
+
+#outline .feature-header .fold {
+	flex-shrink: 0;
+	width: 18px;
+	height: 18px;
+	margin-left: 0.3rem;
+	opacity: 0.8;
+	transition: transform 0.3s ease, opacity 0.15s ease;
+}
+
+#outline .feature-header:hover .fold {
+	opacity: 1;
+}
+
+#outline.is-collapsed .feature-header .fold {
+	transform: rotateZ(-90deg);
+}
+
+#outline.is-collapsed {
+	flex: 0 0 auto;
+}
+
+#outline.is-collapsed > :not(.feature-header) {
+	display: none !important;
+}
+
+/* 左侧一条连续的竖线，各级目录不再单独画线 */
+#outline > .tree-items > .tree-item {
+	margin: 0;
+	border-left: 1px solid var(--background-modifier-border);
+}
+
+#outline .tree-item-children {
+	margin-left: 0 !important;
+	padding-left: 0 !important;
+	border-left: none !important;
+}
+
+#outline :is(.tree-item, .tree-item-children)::before,
+#outline :is(.tree-item, .tree-item-children)::after,
+#outline :is(.collapse-icon, .tree-collapse-all, .tree-icon) {
+	display: none !important;
+}
+
+/* 整行都能点。缩进写在这里，悬浮的底色画在里面的 .tree-item-inner 上，从文字开始，层级仍然清楚 */
+#outline .tree-item-self {
+	--toc-indent: 0;
+	position: relative;
+	display: flex !important;
+	align-items: center;
+	padding: 0 2px 0 calc(0.35rem + var(--toc-indent) * 0.75rem) !important;
+	border: none !important;
+	background-color: transparent !important;
+	color: var(--text-muted);
+	transition: color 0.15s ease;
+}
+
+#outline .tree-item[data-depth="2"] > .tree-item-self { --toc-indent: 1; }
+#outline .tree-item[data-depth="3"] > .tree-item-self { --toc-indent: 2; }
+#outline .tree-item[data-depth="4"] > .tree-item-self { --toc-indent: 3; }
+#outline .tree-item[data-depth="5"] > .tree-item-self { --toc-indent: 4; }
+#outline .tree-item[data-depth="6"] > .tree-item-self { --toc-indent: 5; }
+
+#outline .tree-item-inner {
+	display: block !important;
+	flex: 1;
+	min-width: 0;
+	padding: 0.15rem 0.4rem;
+	border-radius: 5px;
+	font-size: 0.9rem;
+	font-weight: 400;
+	line-height: 1.6;
+	text-decoration: none;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow: hidden;
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+body.theme-light #outline .tree-item-self {
+	color: #666 !important;
+}
+
+#outline .tree-item-self.is-active {
+	color: var(--interactive-accent) !important;
+}
+
+body.theme-light #outline .tree-item-self.is-active {
+	color: #0969da !important;
+}
+
+#outline .tree-item-self.is-active > .tree-item-inner {
+	font-weight: 600;
+}
+
+/* 文字颜色设在里层：外层的颜色常被主题和片段用 !important 固定，设在外层悬浮时不会变 */
+@media (hover: hover) {
+	#outline .tree-item-self:hover > .tree-item-inner {
+		background-color: color-mix(in srgb, var(--text-normal) 9%, transparent);
+	}
+
+	#outline .tree-item-self:not(.is-active):hover > .tree-item-inner {
+		color: var(--text-normal);
+	}
+}
+
+#outline .tree-item-self:focus-visible {
+	outline: none;
+	box-shadow: none;
+}
+
+#outline .tree-item-self:focus-visible > .tree-item-inner {
+	background-color: color-mix(in srgb, var(--text-normal) 9%, transparent);
+	color: var(--text-normal);
+}
+
+/* 当前项左侧的指示条，盖住竖线。用伪元素而不是真的元素：滚动时在各项之间移动元素，主题里的 :has() 规则会让整页重算样式 */
+#outline .tree-item-self.is-active::before {
+	content: "";
+	position: absolute;
+	top: 0.2rem;
+	bottom: 0.2rem;
+	left: -1px;
+	width: 2px;
+	border-radius: 2px;
+	background-color: var(--interactive-accent);
+	pointer-events: none;
+}
+
+/*#endregion */
+
+/*#region Backlinks */
+#backlinks {
+	margin-top: 1rem;
+	border-bottom: none !important;
+}
+
+#backlinks .feature-header {
+	margin: 0;
+	padding: 0;
+	border-bottom: none !important;
+}
+
+#backlinks .feature-header .feature-title {
+	margin: 0 !important;
+	color: var(--dark, var(--text-normal)) !important;
+	font-size: 1rem !important;
+	font-weight: 700 !important;
+}
+
+#backlinks .backlinks-content {
+	list-style: none;
+	margin: 0.5rem 0;
+	padding: 0;
+}
+
+#backlinks .backlinks-content.gradient-active {
+	-webkit-mask-image: linear-gradient(to bottom, black calc(100% - 50px), transparent 100%);
+	mask-image: linear-gradient(to bottom, black calc(100% - 50px), transparent 100%);
+}
+
+#backlinks .backlink-icon {
+	display: none !important;
+}
+
+#backlinks a.backlink {
+	display: block !important;
+	gap: 0 !important;
+	padding: 0 !important;
+	border-radius: 0 !important;
+	background-color: transparent !important;
+	color: var(--text-accent) !important;
+	font-size: 0.95rem;
+	font-weight: 500;
+	line-height: 1.8;
+	text-decoration: none !important;
+}
+
+#backlinks a.backlink:hover {
+	background-color: transparent !important;
+	text-decoration: none !important;
+	opacity: 0.7;
+}
+
+#backlinks .backlink-title {
+	display: inline;
+	margin-left: 1em;
+	font-weight: 600;
+}
+
+#backlinks .backlinks-empty-message {
+	padding: 0;
+	color: var(--text-muted);
+	font-size: 0.9rem;
+	font-style: normal;
+	text-align: left;
+	opacity: 0.5;
+}
+/*#endregion */
 
 .toc-toggle,
 .toc-overlay,
@@ -2153,7 +2433,7 @@ body.toc-open.is-phone .toc-drawer {
 	white-space: normal;
 }
 
-.toc-drawer__outline > .tree-item > .tree-item-self .tree-item-inner {
+.toc-drawer__outline > .tree-items > .tree-item > .tree-item-self .tree-item-inner {
 	color: var(--text-normal);
 	font-weight: 800;
 }
