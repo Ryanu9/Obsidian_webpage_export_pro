@@ -1,7 +1,7 @@
 import { LinkHandler } from "./links";
 import { GraphViewOptions } from "src/shared/features/graph-view";
 import { InsertedFeature } from "src/shared/inserted-feature";
-import { GraphRenderer, GraphData } from "../graph-view/graph-worker-helper";
+import { GraphRenderer, GraphData, MIN_FIT_SCALE } from "../graph-view/graph-worker-helper";
 
 declare const ObsidianSite: any;
 
@@ -46,7 +46,8 @@ export class GraphView extends InsertedFeature<GraphViewOptions> {
 		this.graphRenderer = new GraphRenderer(this.graphContainer, worker);
 		this.graphRenderer.setScale(0.5);
 		this.graphRenderer.targetScale = 0.5;
-		this.graphRenderer.setRenderOptions({ textFadeMultiplier: -1 });
+		// Labels stay fully visible down to the smallest zoom that fitView() uses
+		this.graphRenderer.setRenderOptions({ textFadeMultiplier: Math.log2(MIN_FIT_SCALE) });
 
 		// Node click → navigation. The renderer keeps shared nodes alive between
 		// data updates, matching the official Publish graph transition behavior.
@@ -104,10 +105,12 @@ export class GraphView extends InsertedFeature<GraphViewOptions> {
 
 		// recenter the graph on double click
 		this.graphContainer.addEventListener("dblclick", () => {
-			this.graphRenderer.resetPan();
-			this.graphRenderer.zoomTo(0.5);
-			this.graphRenderer.changed();
+			this.fitGraph();
 		});
+	}
+
+	private fitGraph() {
+		this.graphRenderer.fitView(this.graphExpanded ? 1 : 0.5);
 	}
 
 	/**
@@ -197,9 +200,10 @@ export class GraphView extends InsertedFeature<GraphViewOptions> {
 		this.paths = uniquePaths;
 
 		if (focusedPath && this.currentFocusedPath !== focusedPath) {
-			this.graphRenderer.resetPan();
+			this.fitGraph();
 			this.currentFocusedPath = focusedPath;
 		} else if (!focusedPath) {
+			this.fitGraph();
 			this.currentFocusedPath = undefined;
 		}
 
@@ -296,10 +300,7 @@ export class GraphView extends InsertedFeature<GraphViewOptions> {
 			// Defer resize to next frame so browser reflows the fixed-position layout first
 			requestAnimationFrame(() => {
 				localThis.graphRenderer.onResize();
-
-				if (localThis.graphExpanded) {
-					localThis.graphRenderer.zoomTo(2 * localThis.graphRenderer.scale);
-				}
+				localThis.fitGraph();
 
 				localThis.graphContainer.classList.remove("scale-down");
 				localThis.graphContainer.classList.add("scale-up");

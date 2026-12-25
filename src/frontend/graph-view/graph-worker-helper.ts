@@ -90,6 +90,10 @@ const COLOR_CLASS_MAP: Record<string, string> = {
 
 const CIRCLE_RADIUS = 100;
 
+/** Dense graphs are not shrunk below this zoom to fit; labels would get too small. */
+export const MIN_FIT_SCALE = 0.3;
+const FIT_MARGIN = 6;
+
 const GRAPH_FONT_FAMILY =
 	'ui-sans-serif, -apple-system, BlinkMacSystemFont, system-ui, ' +
 	'"Segoe UI", Roboto, "Inter", "Apple Color Emoji", "Segoe UI Emoji", ' +
@@ -190,7 +194,7 @@ class GraphNode {
 		const textStyle = new PIXI.TextStyle(this.getTextStyle());
 		const text = this.text = new PIXI.Text(this.getDisplayText(), textStyle);
 		text.eventMode = "none";
-		text.resolution = 2;
+		text.resolution = Math.max(2, window.devicePixelRatio);
 		text.anchor.set(0.5, 0);
 		text.zIndex = 2;
 		renderer.hanger.addChild(text);
@@ -512,7 +516,12 @@ export class GraphRenderer {
 	px: any = null;
 	hanger: any = null;
 
+	/** Zoom in CSS pixels, so the graph looks the same at any display scaling. */
 	scale: number = 1;
+	/** devicePixelRatio the canvas was last sized for. */
+	private canvasDpr: number = window.devicePixelRatio;
+	/** Largest zoom used while fitting the graph into view; 0 when the reader has taken over. */
+	private fitMaxScale: number = 0;
 	nodeScale: number = 1;
 	textAlpha: number = 1;
 	targetScale: number = 1;
@@ -578,6 +587,7 @@ export class GraphRenderer {
 
 		canvas.addEventListener("mousedown", (e) => e.preventDefault());
 		canvas.addEventListener("wheel", this._onWheel.bind(this), { passive: false });
+		canvas.addEventListener("pointerdown", () => { this.fitMaxScale = 0; });
 		canvas.addEventListener("mousemove", this._onMouseMove.bind(this), { passive: true });
 		canvas.addEventListener("mouseout", this._onMouseMove.bind(this));
 
@@ -639,6 +649,7 @@ export class GraphRenderer {
 		if (e.deltaMode === 1) deltaY *= 40;
 		else if (e.deltaMode === 2) deltaY *= 800;
 
+		this.fitMaxScale = 0;
 		let newScale = this.targetScale;
 		newScale *= Math.pow(1.5, -deltaY / 120);
 		this.targetScale = newScale;
@@ -937,10 +948,11 @@ export class GraphRenderer {
 				self.panvY = lerp(self.panvY, 0, 0.9);
 			}
 
+			if (self.fitMaxScale > 0) self.updateFit();
 			self.updateZoom();
 
 			// --- Compute viewport ---
-			const scale = self.scale;
+			const scale = self.deviceScale;
 			const dpr2 = window.devicePixelRatio;
 			const viewLeft = -self.panX / scale;
 			const viewTop = -self.panY / scale;
@@ -1026,6 +1038,67 @@ export class GraphRenderer {
 		else { this.zoomCenterX = this.zoomCenterY = 0; }
 	}
 
+	/** Center the graph and keep all of it in view until the reader zooms or drags. */
+	fitView(maxScale: number) {
+		this.fitMaxScale = maxScale;
+		this.panvX = this.panvY = 0;
+		this.changed();
+	}
+
+	private updateFit() {
+		const width = this.width - 2 * FIT_MARGIN;
+		const height = this.height - 2 * FIT_MARGIN;
+		if (this.nodes.length === 0 || width <= 0 || height <= 0) return;
+
+		const items = this.nodes.map((node) => {
+			const text = node.text;
+			const size = node.getSize();
+			return {
+				x: node.x ?? 0,
+				y: node.y ?? 0,
+				size,
+				halfWidth: Math.max(size, text ? text.width / text.scale.x / 2 : 0),
+				below: size + 5 + (text ? text.height / text.scale.y : 0),
+			};
+		});
+
+		// Positions grow with the zoom, but nodes and labels only with its square root (nodeScale)
+		const boundsAt = (scale: number): Rect => {
+			const itemScale = Math.sqrt(scale);
+			const bounds = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+			for (const item of items) {
+				bounds.left = Math.min(bounds.left, item.x * scale - item.halfWidth * itemScale);
+				bounds.right = Math.max(bounds.right, item.x * scale + item.halfWidth * itemScale);
+				bounds.top = Math.min(bounds.top, item.y * scale - item.size * itemScale);
+				bounds.bottom = Math.max(bounds.bottom, item.y * scale + item.below * itemScale);
+			}
+			return bounds;
+		};
+		const fits = (scale: number) => {
+			const bounds = boundsAt(scale);
+			return bounds.right - bounds.left <= width && bounds.bottom - bounds.top <= height;
+		};
+
+		let scale = this.fitMaxScale;
+		if (!fits(scale)) {
+			let low = Math.min(MIN_FIT_SCALE, scale);
+			for (let i = 0; i < 8; i++) {
+				const middle = (low + scale) / 2;
+				if (fits(middle)) low = middle;
+				else scale = middle;
+			}
+			scale = low;
+		}
+		this.zoomTo(scale);
+
+		const bounds = boundsAt(this.scale);
+		const dpr = window.devicePixelRatio;
+		this.setPan(
+			((this.width - bounds.left - bounds.right) / 2) * dpr,
+			((this.height - bounds.top - bounds.bottom) / 2) * dpr,
+		);
+	}
+
 	onResize() {
 		const px = this.px;
 		const hanger = this.hanger;
@@ -1044,6 +1117,8 @@ export class GraphRenderer {
 			const renderer = px.renderer;
 			const oldW = renderer.width;
 			const oldH = renderer.height;
+			const dprRatio = dpr / this.canvasDpr;
+			this.canvasDpr = dpr;
 
 			renderer.view.style.width = w + "px";
 			renderer.view.style.height = h + "px";
@@ -1053,7 +1128,10 @@ export class GraphRenderer {
 			px.renderer.events.resolutionChange(1 / dpr);
 
 			if (hanger) {
-				this.setPan(this.panX + (pixelW - oldW) / 2, this.panY + (pixelH - oldH) / 2);
+				this.setPan(
+					(this.panX - oldW / 2) * dprRatio + pixelW / 2,
+					(this.panY - oldH / 2) * dprRatio + pixelH / 2,
+				);
 			}
 		}
 		this.changed();
@@ -1267,6 +1345,11 @@ export class GraphRenderer {
 
 	/* ------ Zoom / Pan / Scale ------ */
 
+	/** Zoom in canvas pixels. The canvas, pan and pointer positions use these. */
+	private get deviceScale(): number {
+		return this.scale * window.devicePixelRatio;
+	}
+
 	private updateZoom() {
 		let scale = this.scale;
 		let targetScale = this.targetScale;
@@ -1279,15 +1362,15 @@ export class GraphRenderer {
 		if (ratio - 1 >= 0.01) {
 			let cx = this.zoomCenterX;
 			let cy = this.zoomCenterY;
+			const dpr = window.devicePixelRatio;
 			if (cx === 0 && cy === 0) {
-				const dpr = window.devicePixelRatio;
 				cx = (this.width / 2) * dpr;
 				cy = (this.height / 2) * dpr;
 			}
-			const worldPoint = { x: (cx - panX) / scale, y: (cy - panY) / scale };
+			const worldPoint = { x: (cx - panX) / (scale * dpr), y: (cy - panY) / (scale * dpr) };
 			scale = lerp(scale, targetScale, 0.85);
-			panX -= worldPoint.x * scale + panX - cx;
-			panY -= worldPoint.y * scale + panY - cy;
+			panX -= worldPoint.x * scale * dpr + panX - cx;
+			panY -= worldPoint.y * scale * dpr + panY - cy;
 			this.changed();
 		}
 
@@ -1306,7 +1389,7 @@ export class GraphRenderer {
 		this.nodeScale = Math.sqrt(1 / s);
 		const logScale = Math.log(s) / Math.log(2);
 		this.textAlpha = Math.min(Math.max(logScale + 1 - this.fTextShowMult, 0), 1);
-		if (this.hanger) { this.hanger.scale.x = this.hanger.scale.y = s; }
+		if (this.hanger) { this.hanger.scale.x = this.hanger.scale.y = this.deviceScale; }
 	}
 
 	changed() {
