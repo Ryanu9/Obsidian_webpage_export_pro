@@ -339,7 +339,7 @@ export const language: i18n =
 		},
 		properties: {
 			title: "文档属性显示",
-			description: "以表格形式显示当前文档的所有属性。",
+			description: "在标题下方显示笔记的属性。空的属性、页面上已经显示的内容（标题、标签、别名、日期）和只给插件用的属性不会列出。",
 			info_hideProperties: "隐藏的属性",
 			info_showYamlProperties: "显示 YAML 属性",
 			info_yamlPropertiesDefaultExpanded: "默认展开"

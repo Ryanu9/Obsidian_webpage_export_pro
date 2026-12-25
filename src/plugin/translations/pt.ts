@@ -250,7 +250,7 @@ export const language: i18n =
 		},
 		properties: {
 			title: "Propriedades",
-			description: "Exibe todas as propriedades do documento em uma tabela.",
+			description: "Mostra as propriedades da nota abaixo do título. Propriedades vazias, valores já visíveis na página (título, tags, aliases, datas) e as usadas apenas por plugins não são listadas.",
 			info_hideProperties: "Lista de propriedades a ocultar na visualização",
 			info_showYamlProperties: "Show YAML Properties",
 			info_yamlPropertiesDefaultExpanded: "YAML Properties Default Expanded"

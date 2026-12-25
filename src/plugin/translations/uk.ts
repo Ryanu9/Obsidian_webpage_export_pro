@@ -249,7 +249,7 @@ export const language: i18n =
 		},
 		properties: {
 			title: "Властивості",
-			description: "Показує всі властивості поточного відкритого документа у вигляді таблиці.",
+			description: "Показує властивості нотатки під заголовком. Порожні властивості, значення, які вже видно на сторінці (заголовок, теги, псевдоніми, дати), і властивості лише для плагінів не показуються.",
 			info_hideProperties: "Список властивостей, які слід приховати з перегляду властивостей",
 			info_showYamlProperties: "Show YAML Properties",
 			info_yamlPropertiesDefaultExpanded: "YAML Properties Default Expanded"

@@ -1,6 +1,7 @@
-import { WebpageData } from "src/shared/website-data";
+import { DocumentType, WebpageData } from "src/shared/website-data";
 import {
     createYamlProperties,
+    getDisplayedTags,
     insertYamlProperties,
     yamlPropertiesCollapseIcon,
     yamlPropertiesExpandIcon,
@@ -19,8 +20,15 @@ export class YamlProperties {
         // 新版导出已在页面里生成了属性栏，交互由事件委托处理，这里不用再生成
         if (container.querySelector('.yaml-properties-container')) return;
 
-        const propertiesOptions = (window as any).ObsidianSite.metadata.featureOptions.properties;
-        const yamlContainer = createYamlProperties(document, container, propertiesOptions);
+        const { properties, tags, alias, document: documentOptions } = ObsidianSite.metadata.featureOptions;
+        const isNote = documentData?.type == DocumentType.Markdown;
+        const showTimes = documentOptions?.showCreatedUpdatedTime;
+        const yamlContainer = createYamlProperties(document, container, properties, {
+            tags: isNote && tags?.enabled ? getDisplayedTags(tags, documentData.inlineTags, documentData.frontmatterTags) : undefined,
+            aliases: isNote && alias?.enabled ? documentData.aliases : undefined,
+            createdTime: showTimes ? documentData?.createdTime : undefined,
+            modifiedTime: showTimes ? documentData?.modifiedTime : undefined,
+        });
         if (!yamlContainer) return;
 
         this.injectStyles();

@@ -16,7 +16,21 @@ export interface PropertiesDisplayOptions {
 	yamlPropertiesDefaultExpanded: boolean;
 }
 
+/** 页面上别处已经显示的信息，属性栏里不再重复 */
+export interface DisplayedPageMeta {
+	tags?: string[];
+	aliases?: string[];
+	createdTime?: number;
+	modifiedTime?: number;
+}
+
 const SENSITIVE_PROPERTY_KEYS = ["password"];
+
+/** 只给 Obsidian 和本插件用的属性，对读者没有意义 */
+const TECHNICAL_PROPERTY_KEYS = ["locked", "cssclass", "cssclasses", "icon", "sticker"];
+
+/** 封面图属性：值是图片地址时不显示 */
+const COVER_PROPERTY_KEYS = ["image", "cover", "banner"];
 
 export const yamlPropertiesExpandIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="m7 15 5 5 5-5"></path><path d="m7 9 5-5 5 5"></path></svg>`;
 export const yamlPropertiesCollapseIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="m7 20 5-5 5 5"></path><path d="m7 4 5 5 5-5"></path></svg>`;
@@ -24,23 +38,61 @@ export const yamlPropertiesCollapseIcon = `<svg xmlns="http://www.w3.org/2000/sv
 //#region 文档属性
 
 /** 生成属性栏（不含事件）。没有可显示的属性时返回 undefined */
-export function createYamlProperties(doc: Document, documentEl: ParentNode, options: PropertiesDisplayOptions | undefined): HTMLElement | undefined {
+export function createYamlProperties(doc: Document, documentEl: ParentNode, options: PropertiesDisplayOptions | undefined, displayed: DisplayedPageMeta = {}): HTMLElement | undefined {
 	if (!options?.showYamlProperties) return undefined;
 
 	const frontmatter = extractFrontmatter(documentEl);
 	if (!frontmatter || Object.keys(frontmatter).length === 0) return undefined;
 
 	// Custom filter based on hideProperties
-	const hiddenProps = new Set([...(options.hideProperties || []), ...SENSITIVE_PROPERTY_KEYS].map((key) => key.toLowerCase()));
+	const hiddenProps = new Set([...(options.hideProperties || []), ...SENSITIVE_PROPERTY_KEYS, ...TECHNICAL_PROPERTY_KEYS].map((key) => key.toLowerCase()));
+	const pageTitle = documentEl.querySelector("h1.page-title")?.textContent?.trim();
 	const filteredFrontmatter: Record<string, any> = {};
 	for (const key in frontmatter) {
-		if (!hiddenProps.has(key.toLowerCase())) {
-			filteredFrontmatter[key] = frontmatter[key];
-		}
+		const lowerKey = key.toLowerCase();
+		const value = frontmatter[key];
+		if (hiddenProps.has(lowerKey) || isEmptyValue(value) || isCoverImage(lowerKey, value)) continue;
+		if (isAlreadyDisplayed(lowerKey, value, pageTitle, displayed)) continue;
+		filteredFrontmatter[key] = value;
 	}
 	if (Object.keys(filteredFrontmatter).length === 0) return undefined;
 
 	return createYamlPropertiesContainer(doc, filteredFrontmatter, options.yamlPropertiesDefaultExpanded);
+}
+
+function toList(value: any): string[] {
+	return (Array.isArray(value) ? value : String(value).split(/[\s,]+/)).map((item) => String(item).trim()).filter((item) => item.length > 0);
+}
+
+function isEmptyValue(value: any): boolean {
+	if (Array.isArray(value)) return value.every(isEmptyValue);
+	return value === undefined || value === null || ["", "null", "~"].includes(String(value).trim());
+}
+
+function isCoverImage(lowerKey: string, value: any): boolean {
+	return COVER_PROPERTY_KEYS.includes(lowerKey) && /\.(png|jpe?g|gif|webp|avif|svg|bmp)(\]\])?([?#].*)?$/i.test(String(value).trim());
+}
+
+/** 标题、标签、别名和日期与页面上显示的一致时才算重复；内容不同就保留 */
+function isAlreadyDisplayed(lowerKey: string, value: any, pageTitle: string | undefined, displayed: DisplayedPageMeta): boolean {
+	const includesAll = (shown: string[] | undefined, items: string[]) => {
+		const normalize = (item: string) => item.replace(/^#/, "").toLowerCase();
+		const shownSet = new Set((shown ?? []).map(normalize));
+		return items.every((item) => shownSet.has(normalize(item)));
+	};
+	const isSameDay = (time: number | undefined) => !!time && String(value).startsWith(formatTime(time, "created"));
+
+	switch (lowerKey) {
+		case "title": return !!pageTitle && pageTitle.endsWith(String(value).trim());
+		case "tag":
+		case "tags": return includesAll(displayed.tags, toList(value));
+		case "alias":
+		case "aliases": return includesAll(displayed.aliases, Array.isArray(value) ? toList(value) : [String(value).trim()]);
+		case "created": return isSameDay(displayed.createdTime);
+		case "updated":
+		case "modified": return isSameDay(displayed.modifiedTime);
+		default: return false;
+	}
 }
 
 /** 插入到页眉的 data-bar 之前（没有 data-bar 时放在第一个 h1 后面） */
@@ -128,7 +180,6 @@ function createYamlPropertiesContainer(doc: Document, frontmatter: Record<string
 
 	const header = doc.createElement('div');
 	header.className = 'yaml-properties-header';
-	header.style.cursor = 'pointer';
 
 	const title = doc.createElement('div');
 	title.className = 'yaml-properties-title';
@@ -144,81 +195,60 @@ function createYamlPropertiesContainer(doc: Document, frontmatter: Record<string
 	const content = doc.createElement('div');
 	content.className = 'yaml-properties-content';
 	content.style.display = defaultExpanded ? 'block' : 'none';
-	content.appendChild(createPropertiesTable(doc, frontmatter));
+	content.appendChild(createPropertiesList(doc, frontmatter));
 
 	container.appendChild(header);
 	container.appendChild(content);
 	return container;
 }
 
-function createPropertiesTable(doc: Document, frontmatter: Record<string, any>): HTMLElement {
-	const table = doc.createElement('table');
-	table.className = 'yaml-properties-table';
+function createPropertiesList(doc: Document, frontmatter: Record<string, any>): HTMLElement {
+	const list = doc.createElement('dl');
+	list.className = 'yaml-properties-list';
 
 	const isUrl = (val: string) => /^(https?:\/\/[^\s]+)$/.test(val);
+	const append = (parent: HTMLElement, tag: string, className: string, text: string) => {
+		const el = doc.createElement(tag);
+		el.className = className;
+		el.textContent = text;
+		parent.appendChild(el);
+		return el;
+	};
 
 	for (const key in frontmatter) {
-		const tr = doc.createElement('tr');
-
-		const tdKey = doc.createElement('td');
-		tdKey.className = 'yaml-property-key';
-		tdKey.textContent = key;
-
-		const tdValue = doc.createElement('td');
-		tdValue.className = 'yaml-property-value';
+		const row = doc.createElement('div');
+		row.className = 'yaml-property';
+		append(row, 'dt', 'yaml-property-key', key);
+		const valueEl = append(row, 'dd', 'yaml-property-value', '');
 
 		const val = frontmatter[key];
 		const lowerKey = key.toLowerCase();
 
 		if (lowerKey === 'tags' || lowerKey === 'tag') {
-			const tags: string[] = Array.isArray(val) ? val : String(val).split(/[\s,]+/).filter(t => t.trim().length > 0);
-			tags.forEach((tag, index) => {
-				const tagClean = tag.startsWith('#') ? tag : '#' + tag;
-				const tagEl = doc.createElement('a');
-				tagEl.className = 'tag';
-				tagEl.textContent = tagClean;
-				const tagQuery = tagClean.startsWith('#') ? tagClean.substring(1) : tagClean;
-				tagEl.setAttribute('href', `?query=tags:${encodeURIComponent(tagQuery)}`);
-				tdValue.appendChild(tagEl);
-				if (index < tags.length - 1) {
-					tdValue.appendChild(doc.createTextNode(' '));
-				}
-			});
-		} else if (typeof val === 'boolean') {
-			const boolEl = doc.createElement('span');
-			boolEl.className = 'property-boolean ' + (val ? 'is-true' : 'is-false');
-			boolEl.textContent = val ? 'true' : 'false';
-			tdValue.appendChild(boolEl);
+			for (const tag of toList(val)) {
+				const tagName = tag.replace(/^#/, '');
+				append(valueEl, 'a', 'tag', '#' + tagName).setAttribute('href', `?query=tags:${encodeURIComponent(tagName)}`);
+			}
 		} else if (Array.isArray(val)) {
 			// 点击列表项搜索该值，由前端的事件委托处理
-			val.forEach((item, index) => {
-				const itemEl = doc.createElement('span');
-				itemEl.className = 'property-list-item';
-				itemEl.textContent = String(item);
-				itemEl.style.cursor = 'pointer';
-				tdValue.appendChild(itemEl);
-				if (index < val.length - 1) {
-					tdValue.appendChild(doc.createTextNode(' '));
-				}
-			});
+			val.filter((item) => !isEmptyValue(item)).forEach((item) => append(valueEl, 'span', 'property-list-item', String(item)));
 		} else if (typeof val === 'string' && isUrl(val)) {
-			const link = doc.createElement('a');
-			link.className = 'external-link';
+			const link = append(valueEl, 'a', 'external-link', val);
 			link.setAttribute('href', val);
-			link.target = '_blank';
-			link.rel = 'noopener';
-			link.textContent = val;
-			tdValue.appendChild(link);
+			link.setAttribute('target', '_blank');
+			link.setAttribute('rel', 'noopener');
 		} else {
-			tdValue.textContent = String(val);
+			valueEl.textContent = String(val);
 		}
 
-		tr.appendChild(tdKey);
-		tr.appendChild(tdValue);
-		table.appendChild(tr);
+		// 内容较长的单独占一行（中文按两个字符宽算）
+		const width = (valueEl.textContent ?? '').replace(/[^\x00-\xff]/g, '  ').length;
+		if (width > 32) row.classList.add('is-wide');
+
+		list.appendChild(row);
 	}
 
-	return table;
+	return list;
 }
 
 //#endregion
@@ -360,27 +390,16 @@ export function moveAliasesAfterCreatedUpdatedBar(container: ParentNode, aliases
 
 export const yamlPropertiesStyles = `
     .yaml-properties-container {
-        border: none;
-        border-radius: 0;
         margin: 0.5em 0;
-        padding: 0;
-        overflow: hidden;
         width: 100%;
         box-sizing: border-box;
-        opacity: 0.85;
-        transition: opacity 0.15s ease;
-    }
-    .yaml-properties-container:hover {
-        opacity: 1;
     }
     .yaml-properties-header {
-        background-color: transparent;
         padding: 4px 0;
         display: flex;
-        justify-content: flex-start;
         align-items: center;
-        border-bottom: none;
-        gap: 2px;
+        gap: 6px;
+        cursor: pointer;
     }
     .yaml-properties-title {
         font-weight: 600;
@@ -394,13 +413,12 @@ export const yamlPropertiesStyles = `
         color: var(--text-faint);
         cursor: pointer;
         padding: 0;
-        margin-right: 4px;
         display: flex;
         align-items: center;
         justify-content: center;
         transition: color 0.2s ease;
     }
-    .yaml-properties-toggle:hover {
+    .yaml-properties-header:hover .yaml-properties-toggle {
         color: var(--text-normal);
     }
     .yaml-properties-toggle svg {
@@ -408,48 +426,48 @@ export const yamlPropertiesStyles = `
         height: 14px;
     }
     .yaml-properties-content {
-        padding: 4px 0;
-        width: 100%;
-        box-sizing: border-box;
+        padding: 6px 0 8px;
     }
-    .yaml-properties-table {
-        width: 100% !important;
-        border-collapse: collapse;
-        font-size: 0.82em;
-        table-layout: fixed;
+    /* 放得下就排两列，窄屏一列 */
+    .yaml-properties-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(18em, 100%), 1fr));
+        gap: 6px 32px;
         margin: 0;
-        display: table;
+        font-size: 0.85em;
+        line-height: 1.6;
     }
-    .yaml-properties-table tr {
-        width: 100%;
-        display: table-row;
+    .yaml-property {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        min-width: 0;
+    }
+    .yaml-property.is-wide {
+        grid-column: 1 / -1;
     }
     .yaml-property-key {
-        color: var(--text-faint);
-        width: 25% !important;
-        padding: 3px 8px 3px 0;
-        vertical-align: top;
-        box-sizing: border-box;
-        font-size: 0.9em;
+        flex: 0 0 auto;
+        min-width: 8em;
+        max-width: 50%;
+        margin: 0;
+        font-weight: normal;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
     }
     .yaml-property-value {
-        padding: 3px 0;
-        word-break: break-all;
-        width: 75% !important;
-        box-sizing: border-box;
+        flex: 1;
+        min-width: 0;
+        display: flex;
         flex-wrap: wrap;
-        gap: 4px;
-        align-items: center;
-        overflow-wrap: break-word;
-        color: var(--text-muted);
-        font-size: 0.9em;
+        gap: 2px 12px;
+        margin: 0;
+        color: var(--text-normal);
+        overflow-wrap: anywhere;
     }
-    .yaml-properties-table td {
-        box-sizing: border-box;
-        border-bottom: 1px solid color-mix(in srgb, var(--background-modifier-border) 40%, transparent);
-    }
-    .yaml-properties-table tr:last-child td {
-        border-bottom: none;
+    .yaml-property-value > * {
+        min-width: 0;
+        max-width: 100%;
     }
     .yaml-property-value .tag,
     .yaml-property-value .property-list-item {
@@ -460,7 +478,7 @@ export const yamlPropertiesStyles = `
         padding: var(--tag-padding-y) var(--tag-padding-x);
         font-size: var(--tag-size);
         text-decoration: none;
-        display: inline-block;
+        cursor: pointer;
     }
     .yaml-property-value .tag:hover,
     .yaml-property-value .property-list-item:hover {
@@ -473,15 +491,5 @@ export const yamlPropertiesStyles = `
     }
     .yaml-property-value .external-link:hover {
         color: var(--link-color-hover);
-    }
-    .yaml-property-value .property-boolean.is-true {
-        color: #4ade80;
-        font-weight: 500;
-        font-size: 0.85em;
-    }
-    .yaml-property-value .property-boolean.is-false {
-        color: var(--text-faint);
-        font-weight: 400;
-        font-size: 0.85em;
     }
 `;

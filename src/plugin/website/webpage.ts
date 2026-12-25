@@ -932,19 +932,28 @@ export class Webpage extends Attachment {
 		const documentEl = this.viewElement;
 		if (!documentEl) return;
 
-		const properties = createYamlProperties(this.pageDocument, documentEl, this.exportOptions.propertiesOptions);
+		// 前端只在笔记页面显示标签和别名，数据来自 metadata.json；加密页的正文标签不会写进去，这里也要一致
+		const { tagOptions, aliasOptions } = this.exportOptions;
+		const isNote = this.source.extension == "md";
+		const showTimes = this.exportOptions.documentOptions.showCreatedUpdatedTime;
+		const tags = getDisplayedTags(tagOptions, this.isEncryptedPage ? [] : this.inlineTags, this.frontmatterTags);
+		const aliases = this.aliases;
+
+		const properties = createYamlProperties(this.pageDocument, documentEl, this.exportOptions.propertiesOptions, {
+			tags: isNote && tagOptions.enabled ? tags : undefined,
+			aliases: isNote && aliasOptions.enabled ? aliases : undefined,
+			createdTime: showTimes ? this.source.stat.ctime : undefined,
+			modifiedTime: showTimes ? this.source.stat.mtime : undefined,
+		});
 		if (properties) insertYamlProperties(documentEl, properties);
 
 		const headerEl = documentEl.querySelector(".header") as HTMLElement | null;
-		if (headerEl && this.exportOptions.documentOptions.showCreatedUpdatedTime) {
+		if (headerEl && showTimes) {
 			const bar = createCreatedUpdatedBar(this.pageDocument, this.source.stat.ctime, this.source.stat.mtime);
 			if (bar) insertCreatedUpdatedBar(headerEl, bar);
 		}
 
-		// 前端只在笔记页面显示标签和别名，数据来自 metadata.json；加密页的正文标签不会写进去，这里也要一致
-		if (this.source.extension != "md") return;
-		const { tagOptions, aliasOptions } = this.exportOptions;
-		const tags = getDisplayedTags(tagOptions, this.isEncryptedPage ? [] : this.inlineTags, this.frontmatterTags);
+		if (!isNote) return;
 		if (tagOptions.enabled) {
 			const tagsEl = createInsertedFeature(this.pageDocument, tagOptions, (el) => fillTags(el, tags));
 			// 没有标签时前端也会放一个隐藏的标签栏，data-bar 因此有分隔线，高度要一致
@@ -952,7 +961,6 @@ export class Webpage extends Attachment {
 			tagOptions.insertFeature(this.pageDocument.documentElement, tagsEl);
 		}
 
-		const aliases = this.aliases;
 		if (aliasOptions.enabled && aliases.length > 0) {
 			const aliasesEl = createInsertedFeature(this.pageDocument, aliasOptions, (el) => fillAliases(el, aliases));
 			if (aliasOptions.insertFeature(this.pageDocument.documentElement, aliasesEl)) moveAliasesAfterCreatedUpdatedBar(this.pageDocument, aliasesEl);

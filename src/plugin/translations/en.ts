@@ -251,7 +251,7 @@ export const language: i18n =
 		},
 		properties: {
 			title: "Properties",
-			description: "Displays all the properties of the currently opened document as a table.",
+			description: "Show the properties of the note below the title. Empty properties, values already visible on the page (title, tags, aliases, dates) and properties only used by plugins are left out.",
 			info_hideProperties: "A list of properties to hide from the properties view",
 			info_showYamlProperties: "Show YAML Properties",
 			info_yamlPropertiesDefaultExpanded: "YAML Properties Default Expanded"
