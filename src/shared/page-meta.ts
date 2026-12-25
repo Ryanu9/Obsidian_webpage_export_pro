@@ -32,8 +32,22 @@ const TECHNICAL_PROPERTY_KEYS = ["locked", "cssclass", "cssclasses", "icon", "st
 /** 封面图属性：值是图片地址时不显示 */
 const COVER_PROPERTY_KEYS = ["image", "cover", "banner"];
 
-export const yamlPropertiesExpandIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="m7 15 5 5 5-5"></path><path d="m7 9 5-5 5 5"></path></svg>`;
-export const yamlPropertiesCollapseIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="m7 20 5-5 5 5"></path><path d="m7 4 5 5 5-5"></path></svg>`;
+const icon = (paths: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon">${paths}</svg>`;
+export const yamlPropertiesExpandIcon = icon(`<path d="m9 18 6-6-6-6"/>`);
+export const yamlPropertiesCollapseIcon = icon(`<path d="m6 9 6 6 6-6"/>`);
+
+/** 属性名前面的小图标，和 Obsidian 的属性栏一样按值的类型区分 */
+const PROPERTY_ICONS = {
+	date: icon(`<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>`),
+	datetime: icon(`<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>`),
+	number: icon(`<path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3 8 21"/><path d="m16 3-2 18"/>`),
+	checkbox: icon(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>`),
+	list: icon(`<path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/>`),
+	link: icon(`<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`),
+	text: icon(`<path d="M21 5H3"/><path d="M15 12H3"/><path d="M17 19H3"/>`),
+};
+const checkIcon = icon(`<path d="M20 6 9 17l-5-5"/>`);
+const crossIcon = icon(`<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`);
 
 //#region 文档属性
 
@@ -207,6 +221,13 @@ function createPropertiesList(doc: Document, frontmatter: Record<string, any>): 
 	list.className = 'yaml-properties-list';
 
 	const isUrl = (val: string) => /^(https?:\/\/[^\s]+)$/.test(val);
+	const typeOf = (val: any): keyof typeof PROPERTY_ICONS => {
+		if (Array.isArray(val)) return 'list';
+		if (typeof val === 'boolean') return 'checkbox';
+		if (typeof val === 'number') return 'number';
+		if (isUrl(val)) return 'link';
+		return /^\d{4}-\d{2}-\d{2}$/.test(val) ? 'date' : /^\d{4}-\d{2}-\d{2}[T ]\d/.test(val) ? 'datetime' : 'text';
+	};
 	const append = (parent: HTMLElement, tag: string, className: string, text: string) => {
 		const el = doc.createElement(tag);
 		el.className = className;
@@ -218,10 +239,17 @@ function createPropertiesList(doc: Document, frontmatter: Record<string, any>): 
 	for (const key in frontmatter) {
 		const row = doc.createElement('div');
 		row.className = 'yaml-property';
-		append(row, 'dt', 'yaml-property-key', key);
+		const val = frontmatter[key];
+		const keyEl = append(row, 'dt', 'yaml-property-key', '');
+		keyEl.innerHTML = PROPERTY_ICONS[typeOf(val)];
+		// authUserInUserOwns 这样的长属性名放不下时，在大写字母前换行
+		const nameEl = append(keyEl, 'span', 'yaml-property-name', '');
+		key.replace(/([a-z])([A-Z])/g, '$1\n$2').split('\n').forEach((part, index) => {
+			if (index > 0) nameEl.appendChild(doc.createElement('wbr'));
+			nameEl.appendChild(doc.createTextNode(part));
+		});
 		const valueEl = append(row, 'dd', 'yaml-property-value', '');
 
-		const val = frontmatter[key];
 		const lowerKey = key.toLowerCase();
 
 		if (lowerKey === 'tags' || lowerKey === 'tag') {
@@ -237,6 +265,12 @@ function createPropertiesList(doc: Document, frontmatter: Record<string, any>): 
 			link.setAttribute('href', val);
 			link.setAttribute('target', '_blank');
 			link.setAttribute('rel', 'noopener');
+		} else if (typeof val === 'boolean') {
+			const checkbox = append(valueEl, 'span', 'property-checkbox', '');
+			checkbox.setAttribute('role', 'img');
+			checkbox.setAttribute('aria-label', String(val));
+			checkbox.setAttribute('data-checked', String(val));
+			checkbox.innerHTML = val ? checkIcon : crossIcon;
 		} else {
 			valueEl.textContent = String(val);
 		}
@@ -422,48 +456,72 @@ export const yamlPropertiesStyles = `
         color: var(--text-normal);
     }
     .yaml-properties-toggle svg {
-        width: 14px;
-        height: 14px;
+        width: 15px;
+        height: 15px;
     }
+    /* 和附件卡片同一种外框 */
     .yaml-properties-content {
-        padding: 6px 0 8px;
+        margin: 6px 0 14px;
+        padding: 14px 16px;
+        border: 1px solid var(--background-modifier-border);
+        border-radius: 10px;
+        background: var(--background-secondary-alt);
     }
-    /* 放得下就排两列，窄屏一列 */
+    /* 属性名在上、值在下；放得下几列就排几列，较长的独占一行，后面的短属性往前补空位 */
     .yaml-properties-list {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(min(18em, 100%), 1fr));
-        gap: 6px 32px;
+        grid-template-columns: repeat(auto-fill, minmax(min(9.5em, 100%), 1fr));
+        grid-auto-flow: dense;
+        gap: 14px 16px;
         margin: 0;
-        font-size: 0.85em;
-        line-height: 1.6;
+        line-height: 1.5;
     }
     .yaml-property {
-        display: flex;
-        align-items: baseline;
-        gap: 12px;
         min-width: 0;
     }
     .yaml-property.is-wide {
         grid-column: 1 / -1;
     }
     .yaml-property-key {
-        flex: 0 0 auto;
-        min-width: 8em;
-        max-width: 50%;
+        display: flex;
+        align-items: center;
+        gap: 5px;
         margin: 0;
+        font-size: 0.75em;
         font-weight: normal;
         color: var(--text-muted);
         overflow-wrap: anywhere;
     }
+    .yaml-property-key svg {
+        flex: none;
+        width: 13px;
+        height: 13px;
+        color: var(--text-faint);
+    }
     .yaml-property-value {
-        flex: 1;
-        min-width: 0;
         display: flex;
         flex-wrap: wrap;
+        align-items: center;
         gap: 2px 12px;
-        margin: 0;
+        margin: 2px 0 0;
+        min-height: 1.5em;
+        font-size: 0.9em;
         color: var(--text-normal);
         overflow-wrap: anywhere;
+    }
+    .property-checkbox {
+        display: flex;
+        color: var(--text-faint);
+    }
+    .property-checkbox[data-checked="true"] {
+        color: var(--color-green);
+    }
+    .theme-light .property-checkbox[data-checked="true"] {
+        color: color-mix(in srgb, var(--color-green) 65%, black);
+    }
+    .property-checkbox svg {
+        width: 16px;
+        height: 16px;
     }
     .yaml-property-value > * {
         min-width: 0;
@@ -491,5 +549,17 @@ export const yamlPropertiesStyles = `
     }
     .yaml-property-value .external-link:hover {
         color: var(--link-color-hover);
+    }
+    @media (max-width: 600px) {
+        .yaml-properties-content {
+            padding: 12px;
+        }
+        .yaml-properties-list {
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        .yaml-property-value {
+            font-size: 0.85em;
+        }
     }
 `;
