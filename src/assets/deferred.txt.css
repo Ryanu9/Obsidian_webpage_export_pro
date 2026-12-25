@@ -457,7 +457,7 @@ body.floating-sidebars #right-content {
 }
 
 /* Backdrop overlay when any sidebar is open on mobile */
-body.floating-sidebars:has(.sidebar:not(.is-collapsed)) #main-horizontal::before {
+body.floating-sidebars:is(.left-sidebar-open, .right-sidebar-open) #main-horizontal::before {
     content: "";
     position: fixed;
     inset: 0;

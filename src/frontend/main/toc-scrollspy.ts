@@ -1,18 +1,32 @@
+import { findScrollParent, getSection } from "./scroll-utils";
 import { Tree, TreeItem } from "./trees";
 
 export class TocScrollSpy {
-    private observer: IntersectionObserver | null = null;
-    private headings: { id: string; element: HTMLElement }[] = [];
-    private visibleHeadings = new Set<string>();
+    /** 滚动时更新目录的最短间隔（毫秒）。快速滚动时每帧都会经过标题，逐个高亮既看不清又拖慢滚动 */
+    private static readonly SYNC_INTERVAL = 100;
+
+    private headings: { id: string; element: HTMLElement; section: HTMLElement }[] = [];
+    private scrollRoot: HTMLElement | null = null;
     private indicatorEl: HTMLElement | null = null;
     private currentPathname = "";
     private pendingScrollFrame: number | null = null;
     private pendingUpdateFrame: number | null = null;
+    private syncTimer: number | undefined;
+    private lastSync = 0;
+    /** 目录的展开状态对应哪一项，没变就不用重新展开、收起 */
+    private expandedFor: TreeItem | null = null;
     private updateToken = 0;
     private static stylesInjected = false;
 
     constructor() {
         this.injectStyles();
+
+        // 滚动事件不冒泡，用捕获监听；页面切换后正文元素会换掉，监听加在 document 上就不用重新绑定
+        document.addEventListener("scroll", (event) => {
+            const heading = this.headings[0]?.element;
+            if (heading && (event.target as Node).contains(heading)) this.scheduleSync();
+        }, { capture: true, passive: true });
+        window.addEventListener("resize", () => this.scheduleSync());
     }
 
     public updateHeadings(): void {
@@ -25,14 +39,12 @@ export class TocScrollSpy {
             this.pendingUpdateFrame = null;
         }
 
-        // 断开旧观察器
-        this.observer?.disconnect();
-        this.visibleHeadings.clear();
+        window.clearTimeout(this.syncTimer);
+        this.syncTimer = undefined;
+        this.expandedFor = null;
+        this.headings = [];
 
-        if (!doc) {
-            this.headings = [];
-            return;
-        }
+        if (!doc) return;
 
         this.currentPathname = doc.pathname || "";
 
@@ -48,7 +60,6 @@ export class TocScrollSpy {
 
                 this.initHeadings(doc);
                 this.createIndicator();
-                this.setupObserver();
                 this.syncActiveHeading();
                 this.updateOverflowGradients();
             });
@@ -65,51 +76,24 @@ export class TocScrollSpy {
 
         this.headings = doc
             .getFlatHeaders()
-            .map((h: any) => ({ id: h.id, element: h.headerElement }))
-            .filter((h: any) => h.id && h.element);
+            .filter((h: any) => h.id && h.headerElement)
+            .map((h: any) => ({ id: h.id, element: h.headerElement, section: getSection(h.headerElement) }));
+        this.scrollRoot = this.headings[0] ? findScrollParent(this.headings[0].element) : null;
     }
 
-    private setupObserver(): void {
-        if (this.headings.length === 0) return;
-
-        // 使用 rootMargin 定义"顶部激活区域"
-        this.observer = new IntersectionObserver(
-            (entries) => {
-                for (const entry of entries) {
-                    const id = entry.target.id;
-                    if (entry.isIntersecting) {
-                        this.visibleHeadings.add(id);
-                    } else {
-                        this.visibleHeadings.delete(id);
-                    }
-                }
-                this.syncActiveHeading();
-            },
-            {
-                // 顶部 0px，底部 -80% 表示只有进入视口上部 20% 区域才算"可见"
-                rootMargin: "0px 0px -80% 0px",
-                threshold: 0,
-            }
-        );
-
-        this.headings.forEach((h) => this.observer!.observe(h.element));
+    private scheduleSync(): void {
+        if (this.syncTimer !== undefined || this.headings.length === 0) return;
+        const wait = Math.max(0, this.lastSync + TocScrollSpy.SYNC_INTERVAL - performance.now());
+        this.syncTimer = window.setTimeout(() => {
+            this.syncTimer = undefined;
+            this.syncActiveHeading();
+        }, wait);
     }
 
     private syncActiveHeading(): void {
-        // 优先从 IntersectionObserver 检测到的可见标题中选择
-        let activeId: string | null = null;
-        for (const h of this.headings) {
-            if (this.visibleHeadings.has(h.id)) {
-                activeId = h.id;
-                break;
-            }
-        }
+        this.lastSync = performance.now();
 
-        // 如果没有可见标题，使用位置计算找到最后一个已滚过顶部的标题
-        if (!activeId && this.headings.length > 0) {
-            activeId = this.findActiveByPosition();
-        }
-
+        const activeId = this.findActiveHeading();
         if (!activeId) {
             this.hideIndicator();
             return;
@@ -118,17 +102,24 @@ export class TocScrollSpy {
         this.activateTocItem(activeId);
     }
 
-    private findActiveByPosition(): string | null {
-        const TOP_OFFSET = 80; // 顶部偏移量
+    /** 当前所在的标题：视口上部 20% 里的第一个标题；那里没有标题时，取最后一个已经滚过去的 */
+    private findActiveHeading(): string | null {
+        const top = this.scrollRoot?.getBoundingClientRect().top ?? 0;
+        const activeBottom = window.innerHeight * 0.2;
         let lastPassedId: string | null = null;
 
-        for (const h of this.headings) {
-            const rect = h.element.getBoundingClientRect();
-            if (rect.top <= TOP_OFFSET) {
-                lastPassedId = h.id;
-            } else {
-                break; // 标题按文档顺序排列，一旦遇到还没滚过的就停止
+        // 标题按文档顺序排列
+        for (const { id, element, section } of this.headings) {
+            // 先看所在段落，段落进入上部区域了才读标题本身：读取屏幕外标题的位置会强制它排版
+            const sectionRect = section.getBoundingClientRect();
+            if (sectionRect.top >= activeBottom) break;
+            if (sectionRect.bottom > top) {
+                const rect = element.getBoundingClientRect();
+                if (rect.height === 0) continue; // 折叠起来的标题
+                if (rect.top >= activeBottom) break;
+                if (rect.bottom > top) return id;
             }
+            lastPassedId = id;
         }
 
         return lastPassedId;
@@ -146,7 +137,10 @@ export class TocScrollSpy {
         const isNew = item !== outlineTree.activeItem;
         if (isNew) item.setActive();
 
-        this.syncExpansion(outlineTree, item);
+        if (this.expandedFor !== item) {
+            this.syncExpansion(outlineTree, item);
+            this.expandedFor = item;
+        }
         this.updateIndicator(outlineTree.rootEl, item);
 
         if (isNew) this.scrollTocIntoView(outlineTree.rootEl, item);

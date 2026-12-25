@@ -1,9 +1,12 @@
 import { ensureContrast } from "./color-utils";
+import { findScrollParent, getSection, IdleWork } from "./scroll-utils";
 import { CODE_BLOCK_STYLE_ID, codeBlockStyles } from "src/shared/code-block-styles";
 
 interface CodeBlockManagerOptions {
-    /** 内容在哪个元素里滚动，不填就是整个窗口 */
+    /** 内容在哪个元素里滚动，不填则自动查找 */
     scrollRoot?: HTMLElement;
+    /** 填了就在页面空闲时把其余代码块也提前处理好（否则等滚动到附近再处理），全部处理完后调用 */
+    onAllProcessed?: () => void;
     /** 返回 true 的代码块不折叠 */
     keepExpanded?: (pre: HTMLPreElement) => boolean;
 }
@@ -20,6 +23,7 @@ export class CodeBlockManager {
     private queuedPreElements: HTMLPreElement[] = [];
     private queuedPreElementSet = new Set<HTMLPreElement>();
     private codeBlockFrameHandle: number | null = null;
+    private backgroundWork: IdleWork | null = null;
     private disposed: boolean = false;
 
     // 同一页面里代码块背景基本一致，对比度结果按颜色缓存；否则每个代码块都要插入临时元素、强制计算样式好几次
@@ -73,6 +77,8 @@ export class CodeBlockManager {
         }
         this.codeBlockObserver?.disconnect();
         this.codeBlockObserver = null;
+        this.backgroundWork?.stop();
+        this.backgroundWork = null;
 
         if (this.codeBlockFrameHandle !== null) {
             cancelAnimationFrame(this.codeBlockFrameHandle);
@@ -138,6 +144,22 @@ export class CodeBlockManager {
 
         this.pendingPreElements = deferredPreElements;
         this.observePendingCodeBlocks();
+        if (this.options.onAllProcessed) this.processRestInBackground(this.options.onAllProcessed);
+    }
+
+    /**
+     * 快速滚动时，等代码块接近视口再处理是来不及的，读者会看到它从纯文本变成带工具栏的样子。
+     * 所以首屏显示后就趁空闲把剩下的都处理好。每批数量不宜太少：每往正文里插一次元素，
+     * 主题里的 :has() 规则都会让浏览器重算整页样式，这个开销和一批有多少个代码块关系不大。
+     */
+    private processRestInBackground(onAllProcessed: () => void) {
+        this.backgroundWork = new IdleWork(() => {
+            if (this.disposed) return false;
+            this.prepareCodeBlocks(this.takePending(this.pendingPreElements.slice(0, 20)));
+            if (this.pendingPreElements.length > 0) return true;
+            onAllProcessed();
+            return false;
+        });
     }
 
     /**
@@ -195,18 +217,29 @@ export class CodeBlockManager {
             return;
         }
 
+        // 观察代码块所在的段落，而不是代码块本身，原因见 getSection
+        const sections = new Map<Element, HTMLPreElement[]>();
+        for (const pre of this.pendingPreElements) {
+            const section = getSection(pre);
+            const pres = sections.get(section);
+            if (pres) pres.push(pre);
+            else sections.set(section, [pre]);
+        }
+
         this.codeBlockObserver?.disconnect();
         this.codeBlockObserver = new IntersectionObserver((entries) => {
             for (const entry of entries) {
                 if (!entry.isIntersecting) continue;
-                const pre = entry.target as HTMLPreElement;
-                this.codeBlockObserver?.unobserve(pre);
-                this.removePendingPreElement(pre);
-                this.enqueuePendingCodeBlock(pre);
+                this.codeBlockObserver?.unobserve(entry.target);
+                this.takePending(sections.get(entry.target) ?? []).forEach(pre => this.enqueuePendingCodeBlock(pre));
             }
-        }, { root: this.options.scrollRoot ?? null, rootMargin: '1600px 0px' });
+        }, {
+            // 必须指定实际滚动的元素：以整个窗口为准时，rootMargin 会被滚动容器裁掉，等于没有提前量
+            root: this.options.scrollRoot ?? findScrollParent(this.containerEl),
+            rootMargin: '1600px 0px',
+        });
 
-        this.pendingPreElements.forEach(pre => this.codeBlockObserver?.observe(pre));
+        for (const section of sections.keys()) this.codeBlockObserver.observe(section);
     }
 
     /** 立即处理目标附近的代码块。滚动到目标之前调用，免得滚过去以后代码块才长出工具栏，把目标推走 */
@@ -217,18 +250,14 @@ export class CodeBlockManager {
             const rect = pre.getBoundingClientRect();
             return rect.bottom >= top - margin && rect.top <= top + margin;
         });
-        for (const pre of nearby) {
-            this.codeBlockObserver?.unobserve(pre);
-            this.removePendingPreElement(pre);
-        }
-        this.prepareCodeBlocks(nearby);
+        this.prepareCodeBlocks(this.takePending(nearby));
     }
 
-    private removePendingPreElement(pre: HTMLPreElement) {
-        const index = this.pendingPreElements.indexOf(pre);
-        if (index !== -1) {
-            this.pendingPreElements.splice(index, 1);
-        }
+    /** 从待处理列表里取出，返回其中确实还没处理的 */
+    private takePending(pres: HTMLPreElement[]): HTMLPreElement[] {
+        const taken = new Set(pres.filter(pre => this.pendingPreElements.includes(pre)));
+        this.pendingPreElements = this.pendingPreElements.filter(pre => !taken.has(pre));
+        return Array.from(taken);
     }
 
     private enqueuePendingCodeBlock(pre: HTMLPreElement) {

@@ -14,6 +14,7 @@ import { Aliases } from "./aliases";
 import { YamlProperties } from "./yaml-properties";
 import { Giscus } from "./giscus";
 import { CodeBlockManager } from "./code-block-manager";
+import { SectionHeights } from "./section-heights";
 import { MediaManager } from "./media";
 import { ImageZoom } from "./image-zoom";
 import { LongImageCollapse } from "./long-image-collapse";
@@ -41,6 +42,7 @@ export class WebpageDocument {
 
 	public sourceHtml: Document;
 	private codeBlockManager: CodeBlockManager | undefined;
+	private sectionHeights: SectionHeights | undefined;
 
 	// url stuff
 	public pathname: string;
@@ -397,7 +399,12 @@ export class WebpageDocument {
 		if (this.documentEl) {
 			const documentEl = this.documentEl;
 			this.codeBlockManager?.dispose();
-			this.codeBlockManager = new CodeBlockManager(documentEl);
+			this.sectionHeights?.dispose();
+			this.sectionHeights = new SectionHeights(documentEl);
+			// 悬浮预览只看一小段，不必提前处理整页
+			this.codeBlockManager = new CodeBlockManager(documentEl, this.isMainDocument
+				? { onAllProcessed: () => this.sectionHeights?.start() }
+				: {});
 			this.codeBlockManager.init();
 			this.scheduleIdle(() => {
 				if (!documentEl.isConnected) return;
@@ -409,6 +416,8 @@ export class WebpageDocument {
 	public dispose() {
 		this.codeBlockManager?.dispose();
 		this.codeBlockManager = undefined;
+		this.sectionHeights?.dispose();
+		this.sectionHeights = undefined;
 		this.children.forEach((child) => child.dispose());
 		this.children = [];
 	}

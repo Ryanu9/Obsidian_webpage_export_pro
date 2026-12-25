@@ -2004,7 +2004,7 @@ body.is-phone .toc-toggle:not([hidden]) {
 	transition: transform 150ms ease, border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 
-body.floating-sidebars:has(#left-sidebar:not(.is-collapsed)) .toc-toggle:not([hidden]) {
+body.floating-sidebars.left-sidebar-open .toc-toggle:not([hidden]) {
 	display: none !important;
 }
 
@@ -2613,10 +2613,16 @@ body.theme-light .excalidraw-plugin svg.light {
 
 /*#region Images */
 
-/* 图片保持原始尺寸，最大宽度受 --img-max-width 限制 */
+/*
+ * 图片保持原始尺寸，最大宽度受 --img-max-width 限制。
+ * revert-layer 会退回到 <img width="…"> 写明的宽度：写成 auto 的话，图片加载前没有宽度，高度也就是 0，
+ * 加载后才突然撑开几百像素，把下面的内容推走。不支持 revert-layer 的旧浏览器仍用 auto。
+ */
 .markdown-preview-view.is-readable-line-width .markdown-preview-sizer>.image-embed img,
 .markdown-preview-view.is-readable-line-width .markdown-preview-sizer>div:has(.image-embed) img {
 	width: auto;
+	width: revert-layer;
+	min-width: 0;
 	max-width: 800px;
 	height: auto;
 }
@@ -2625,6 +2631,18 @@ body.theme-light .excalidraw-plugin svg.light {
 .image-embed {
 	width: fit-content !important;
 	max-width: 100%;
+}
+
+.internal-embed.media-embed {
+	display: flex;
+	flex-direction: column;
+	margin-bottom: 1em;
+}
+
+/* 横向排列时，比正文宽的图片会自动缩小；纵向排列不会，图片会超出正文 */
+.internal-embed.media-embed.image-embed {
+	flex-direction: row;
+	flex-wrap: wrap;
 }
 
 /*#region 靶机画廊标题图标布局 */

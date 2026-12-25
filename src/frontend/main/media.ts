@@ -24,11 +24,6 @@ export class MediaManager {
                     font-weight: 500;
                     opacity: 0.8;
                 }
-                .internal-embed.media-embed {
-                    display: flex;
-                    flex-direction: column;
-                    margin-bottom: 1em;
-                }
             `;
             document.head.appendChild(style);
         }

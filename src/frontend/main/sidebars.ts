@@ -61,7 +61,19 @@ export class Sidebar
 		}
 
 		this.containerEl.classList.toggle("is-collapsed", collapse);
+		this.updateBodyClass();
 	}
+
+	/**
+	 * 把展开状态同步到 body 上（left-sidebar-open / right-sidebar-open），供遮罩、目录按钮等样式使用。
+	 * 不要在样式里写 body:has(.sidebar:not(.is-collapsed))：目录树折叠也用 is-collapsed 这个类名，
+	 * 滚动时目录每展开、收起一次，浏览器都会因此重算整个页面的样式。
+	 */
+	private updateBodyClass()
+	{
+		document.body.classList.toggle(`${this.sidebarID}-open`, !this.containerEl.classList.contains("is-collapsed"));
+	}
+
 	private _floating: boolean;
 	get floating(): boolean { return this._floating; }
 	set floating(floating: boolean)
@@ -109,6 +121,7 @@ export class Sidebar
 		this.resizeHandleEl = container.querySelector(".sidebar-handle") as HTMLElement ?? undefined;
 		this._isLeft = container.id == "left-sidebar";
 		this._sidebarID = container.id;
+		this.updateBodyClass();
 
 		if (this.collapseEl) {
 			this.collapseEl.addEventListener("click", () =>
